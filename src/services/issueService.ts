@@ -13,6 +13,8 @@ export type IssueItemInput = {
   quantity: number;
   unit_price: number;
   inclusion_sub_item_ids: string[];
+  /** صياغة الفني للبند في التقرير (اختيارية) */
+  custom_label?: string | null;
   /** يُملأ داخلياً عند إعادة كتابة البنود حتى لا تُفقد الأرشفة عند التعديل */
   archived_at?: string | null;
 };
@@ -83,7 +85,8 @@ export const issueService = {
             quantity: item.quantity,
             unit_price: item.unit_price,
             archived_at: item.archived_at ?? null,
-          },
+            custom_label: item.custom_label?.trim() || null,
+          } as never,
         ])
         .select("id")
         .single();

@@ -108,7 +108,12 @@ export default async function handler(
         return {
           ...issue,
           issue_items: itemsData.data || [],
-          issue_photos: photosData.data || [],
+          issue_photos: (photosData.data || []).filter(
+            (photo) => {
+              const phase = (photo as { phase?: string | null }).phase;
+              return phase !== "after" && phase !== "during";
+            }
+          ),
         };
       })
     );

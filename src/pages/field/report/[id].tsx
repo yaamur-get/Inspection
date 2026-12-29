@@ -48,6 +48,8 @@ interface IssueFormData {
     photos: string[];
     /** بنود فرعية متضمّنة تحت البند الفرعي (بدون تسعير مستقل) */
     inclusion_sub_item_ids: string[];
+    /** صياغة الفني للبند في التقرير (اختيارية) */
+    custom_label?: string;
   };
   case2Data: {
     items: {
@@ -58,6 +60,7 @@ interface IssueFormData {
       unit_price: number | "";
       photo: string;
       inclusion_sub_item_ids: string[];
+      custom_label?: string;
     }[];
   };
 }
@@ -598,7 +601,8 @@ export default function EditReport() {
   const handleAfterPhotoChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
     issueId: string,
-    photoOrder: number
+    photoOrder: number,
+    phase: "after" | "during" = "after"
   ) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -607,23 +611,24 @@ export default function EditReport() {
       showUnsupportedImageToast();
       return;
     }
-    const key = `${issueId}:${photoOrder}`;
+    const key = `${issueId}:${photoOrder}:${phase}`;
+    const listKey = phase === "after" ? "issue_after_photos" : "issue_during_photos";
     setUploadingAfterKey(key);
     try {
       const url = await uploadPhoto(file);
-      await reportService.setAfterPhoto(issueId, photoOrder, url);
+      await reportService.setAfterPhoto(issueId, photoOrder, url, phase);
       setReport((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
           report_issues: prev.report_issues.map((issue) => {
             if (issue.id !== issueId) return issue;
-            const others = (issue.issue_after_photos || []).filter(
+            const others = (issue[listKey] || []).filter(
               (photo) => photo.photo_order !== photoOrder
             );
             return {
               ...issue,
-              issue_after_photos: [
+              [listKey]: [
                 ...others,
                 {
                   id: `local-${key}`,
@@ -638,7 +643,7 @@ export default function EditReport() {
           }),
         };
       });
-      toast({ title: "تم رفع صورة بعد التنفيذ" });
+      toast({ title: phase === "after" ? "تم رفع صورة بعد التنفيذ" : "تم رفع صورة أثناء التنفيذ" });
     } catch (error) {
       console.error("After photo upload error:", error);
       toast({
@@ -648,6 +653,33 @@ export default function EditReport() {
       });
     } finally {
       setUploadingAfterKey(null);
+    }
+  };
+
+  /** حذف صورة «أثناء» (اختيارية) */
+  const handleRemoveDuringPhoto = async (issueId: string, photoOrder: number) => {
+    try {
+      await reportService.removePhasePhoto(issueId, photoOrder, "during");
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              report_issues: prev.report_issues.map((issue) =>
+                issue.id !== issueId
+                  ? issue
+                  : {
+                      ...issue,
+                      issue_during_photos: (issue.issue_during_photos || []).filter(
+                        (photo) => photo.photo_order !== photoOrder
+                      ),
+                    }
+              ),
+            }
+          : prev
+      );
+    } catch (error) {
+      console.error("Remove during photo error:", error);
+      toast({ title: "تعذر حذف الصورة", variant: "destructive" });
     }
   };
 
@@ -899,6 +931,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
         unit_price: item?.unit_price ?? item?.sub_items?.unit_price ?? 0,
         photos: [...photos, "", "", ""].slice(0, Math.max(3, photos.length)),
         inclusion_sub_item_ids: getInclusionIds(item),
+        custom_label: item?.custom_label || "",
       };
     } else {
       const items = orderedIssueItems(issue);
@@ -912,6 +945,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
           unit_price: items[idx]?.unit_price ?? items[idx]?.sub_items?.unit_price ?? 0,
           photo: photos[idx]?.photo_url || "",
           inclusion_sub_item_ids: getInclusionIds(items[idx]),
+          custom_label: items[idx]?.custom_label || "",
         })),
       };
     }
@@ -929,6 +963,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
     quantity: Number(currentIssue.case1Data.quantity),
     unit_price: Number(currentIssue.case1Data.unit_price),
     inclusion_sub_item_ids: currentIssue.case1Data.inclusion_sub_item_ids,
+    custom_label: currentIssue.case1Data.custom_label || null,
   });
 
   const buildCase2ItemInputs = (): IssueItemInput[] =>
@@ -939,6 +974,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
       quantity: Number(item.quantity),
       unit_price: Number(item.unit_price),
       inclusion_sub_item_ids: item.inclusion_sub_item_ids,
+      custom_label: item.custom_label || null,
     }));
 
   const handleSaveIssue = async () => {
@@ -1758,54 +1794,73 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
                         {isFinalReport && issue.issue_photos && issue.issue_photos.length > 0 && (
                           <div className="mt-4 rounded-xl border-2 border-purple-200 bg-purple-50/40 p-3">
-                            <h5 className="font-semibold text-purple-800 mb-2">
-                              صور قبل وبعد التنفيذ
+                            <h5 className="font-semibold text-purple-800 mb-1">
+                              صور قبل وأثناء وبعد التنفيذ
                             </h5>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                              {orderedIssuePhotos(issue).map((photo) => {
+                            <p className="text-xs text-yaamur-text-light mb-3">صور «أثناء» اختيارية</p>
+                            <div className="space-y-3">
+                              {orderedIssuePhotos(issue).map((photo, photoIndex) => {
+                                const during = (issue.issue_during_photos || []).find(
+                                  (p) => p.photo_order === photo.photo_order
+                                );
                                 const after = (issue.issue_after_photos || []).find(
                                   (p) => p.photo_order === photo.photo_order
                                 );
-                                const key = `${issue.id}:${photo.photo_order}`;
-                                const inputId = `after-${key}`;
-                                return (
-                                  <div key={photo.id} className="space-y-2">
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <div>
-                                        <div className="text-xs text-yaamur-text-light mb-1">قبل</div>
-                                        <div className="relative h-24 rounded-lg overflow-hidden border">
-                                          <Image src={photo.photo_url} alt="قبل" fill className="object-cover" sizes="25vw" />
-                                        </div>
+                                const cell = (
+                                  label: string,
+                                  url: string | undefined,
+                                  phase: "during" | "after" | null
+                                ) => {
+                                  const key = `${issue.id}:${photo.photo_order}:${phase}`;
+                                  const inputId = `ph-${key}`;
+                                  return (
+                                    <div className="space-y-1">
+                                      <div className="text-xs text-yaamur-text-light">{label}</div>
+                                      <div className="relative h-24 rounded-lg overflow-hidden border border-dashed border-purple-300 bg-white flex items-center justify-center">
+                                        {url ? (
+                                          <Image src={url} alt={label} fill className="object-cover" sizes="25vw" />
+                                        ) : (
+                                          <span className="text-xs text-gray-400">لا توجد</span>
+                                        )}
                                       </div>
-                                      <div>
-                                        <div className="text-xs text-yaamur-text-light mb-1">بعد</div>
-                                        <div className="relative h-24 rounded-lg overflow-hidden border border-dashed border-purple-300 bg-white flex items-center justify-center">
-                                          {after ? (
-                                            <Image src={after.photo_url} alt="بعد" fill className="object-cover" sizes="25vw" />
-                                          ) : (
-                                            <span className="text-xs text-gray-400">لا توجد</span>
+                                      {phase && (
+                                        <>
+                                          <label
+                                            htmlFor={inputId}
+                                            className="block text-center text-xs cursor-pointer rounded-lg bg-purple-700 text-white py-1.5 hover:bg-purple-800"
+                                          >
+                                            {uploadingAfterKey === key ? "جاري الرفع..." : url ? "تغيير" : "رفع"}
+                                          </label>
+                                          <input
+                                            id={inputId}
+                                            type="file"
+                                            accept={ACCEPTED_IMAGE_INPUT}
+                                            className="hidden"
+                                            disabled={uploadingAfterKey !== null}
+                                            onChange={(e) => handleAfterPhotoChange(e, issue.id, photo.photo_order, phase)}
+                                          />
+                                          {phase === "during" && url && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRemoveDuringPhoto(issue.id, photo.photo_order)}
+                                              className="block w-full text-center text-xs text-red-600 hover:underline"
+                                            >
+                                              حذف
+                                            </button>
                                           )}
-                                        </div>
-                                      </div>
+                                        </>
+                                      )}
                                     </div>
-                                    <label
-                                      htmlFor={inputId}
-                                      className="block text-center text-sm cursor-pointer rounded-lg bg-purple-700 text-white py-2 hover:bg-purple-800"
-                                    >
-                                      {uploadingAfterKey === key
-                                        ? "جاري الرفع..."
-                                        : after
-                                          ? "تغيير صورة بعد"
-                                          : "رفع صورة بعد"}
-                                    </label>
-                                    <input
-                                      id={inputId}
-                                      type="file"
-                                      accept={ACCEPTED_IMAGE_INPUT}
-                                      className="hidden"
-                                      disabled={uploadingAfterKey !== null}
-                                      onChange={(e) => handleAfterPhotoChange(e, issue.id, photo.photo_order)}
-                                    />
+                                  );
+                                };
+                                return (
+                                  <div key={photo.id} className="rounded-lg bg-white/70 p-2">
+                                    <div className="text-xs font-semibold text-purple-800 mb-1">صورة {photoIndex + 1}</div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                      {cell("قبل", photo.photo_url, null)}
+                                      {cell("أثناء (اختياري)", during?.photo_url, "during")}
+                                      {cell("بعد", after?.photo_url, "after")}
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -1977,6 +2032,17 @@ const uploadPhoto = async (file: File): Promise<string> => {
               })
             }
           />
+
+          <div className="space-y-1">
+            <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
+            <Input
+              value={currentIssue.case1Data.custom_label || ""}
+              onChange={(e) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_label: e.target.value } })}
+              placeholder={"مثال: توريد وتركيب فرش جديد لمصلى الرجال بسبب تهالك القديم"}
+              className="rounded-xl"
+            />
+            <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+          </div>
 
           <div className="space-y-2">
             <Label className="text-base font-semibold">المسبب *</Label>
@@ -2159,6 +2225,17 @@ const uploadPhoto = async (file: File): Promise<string> => {
                     });
                   }}
                 />
+
+          <div className="space-y-1">
+            <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
+            <Input
+              value={item.custom_label || ""}
+              onChange={(e) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_label: e.target.value }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }}
+              placeholder={"اكتب الصياغة اللي تبيها تطلع تحت الصورة"}
+              className="rounded-xl"
+            />
+            <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+          </div>
 
                 <Select
                   value={item.cause_id}

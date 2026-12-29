@@ -55,7 +55,9 @@ export const subItemCaption = (
   item: IssueItem | undefined,
   fallbackName = ""
 ) =>
-  [item?.sub_items?.name_ar || fallbackName, item?.causes?.name_ar || ""]
+  item?.custom_label && item.custom_label.trim()
+    ? item.custom_label.trim()
+    : [item?.sub_items?.name_ar || fallbackName, item?.causes?.name_ar || ""]
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
     .join(" ");

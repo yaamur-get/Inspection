@@ -28,6 +28,8 @@ export type Issue = Omit<Database["public"]["Tables"]["report_issues"]["Row"], '
   issue_photos: IssuePhoto[];
   /** صور «بعد التنفيذ» — في التقرير الختامي فقط، مرتبة بنفس ترتيب صور «قبل» */
   issue_after_photos?: IssuePhoto[];
+  /** صور «أثناء التنفيذ» (اختيارية) — بنفس ترتيب صور «قبل» */
+  issue_during_photos?: IssuePhoto[];
 };
 export type IssueItemInclusion = Database["public"]["Tables"]["issue_item_inclusions"]["Row"] & {
   sub_items: SubItem | null;
@@ -43,6 +45,8 @@ export type IssueItem = Database["public"]["Tables"]["issue_items"]["Row"] & {
   archived_at?: string | null;
   /** بنود فرعية متضمّنة تُعرض داخل نفس صف البند بدون تسعير مستقل */
   inclusions?: IssueItemInclusion[];
+  /** صياغة يكتبها الفني تظهر في التقرير بدل «البند + المسبب» */
+  custom_label?: string | null;
 };
 
 export interface User {

@@ -458,6 +458,7 @@ export const ReportTemplate = React.forwardRef<
 
         .ba-tag-right{ right:-14px; }
         .ba-tag-left{ left:-14px; }
+        .ba-tag-during{ background:#93c5fd; }
 
         .p4-wrap{
           display:flex;
@@ -885,8 +886,12 @@ export const ReportTemplate = React.forwardRef<
           // التقرير الختامي مثل نموذجهم اليدوي: صفحة «قبل» بثلاث صور ثم صفحة «بعد» بنفس الترتيب
           if (isFinalReport) {
             const afterPhotos = issue.issue_after_photos || [];
+            const duringPhotos = issue.issue_during_photos || [];
             const afterFor = (order: number) =>
               afterPhotos.find((photo) => photo.photo_order === order)?.photo_url;
+            const duringFor = (order: number) =>
+              duringPhotos.find((photo) => photo.photo_order === order)?.photo_url;
+            const phaseLabel = { before: "قبل", during: "أثناء", after: "بعد" } as const;
 
             type Slot = { key: string; order: number; before?: string; caption?: string };
             let allSlots: Slot[] = [];
@@ -912,25 +917,30 @@ export const ReportTemplate = React.forwardRef<
             const slotGroups: Slot[][] = [];
             for (let i = 0; i < allSlots.length; i += 3) slotGroups.push(allSlots.slice(i, i + 3));
 
-            const renderPhase = (slots: Slot[], groupIndex: number, phase: "before" | "after") => (
+            const renderPhase = (slots: Slot[], groupIndex: number, phase: "before" | "during" | "after") => (
               <section key={`issue-${issueIndex}-${groupIndex}-${phase}`} className="page">
                 <Header />
                 <div className="content p4-wrap">
                   <div className="visit-title">تقرير الزيارة الميدانية</div>
                   <div className="p4-row">
-                    {slots.map((slot, slotIndex) => {
-                      const url = phase === "before" ? slot.before : afterFor(slot.order);
-                      const showTag = slotIndex === 0 || slotIndex === slots.length - 1;
+                    {(phase === "during" ? slots.filter((slot) => duringFor(slot.order)) : slots).map((slot, slotIndex, shown) => {
+                      const url =
+                        phase === "before"
+                          ? slot.before
+                          : phase === "during"
+                            ? duringFor(slot.order)
+                            : afterFor(slot.order);
+                      const showTag = slotIndex === 0 || slotIndex === shown.length - 1;
                       return (
                         <figure className="p4-card ba-card" key={`${phase}-${slot.key}`}>
                           {url ? (
-                            <img src={url} alt={phase === "before" ? "قبل" : "بعد"} crossOrigin="anonymous" />
+                            <img src={url} alt={phaseLabel[phase]} crossOrigin="anonymous" />
                           ) : (
                             <div className="ba-empty">لا توجد صورة</div>
                           )}
                           {showTag && (
-                            <span className={`ba-tag ${slotIndex === 0 ? "ba-tag-right" : "ba-tag-left"}`}>
-                              {phase === "before" ? "قبل" : "بعد"}
+                            <span className={`ba-tag ${slotIndex === 0 && shown.length > 1 ? "ba-tag-right" : slotIndex === 0 ? "ba-tag-right" : "ba-tag-left"}${phase === "during" ? " ba-tag-during" : ""}`}>
+                              {phaseLabel[phase]}
                             </span>
                           )}
                           {slot.caption && <figcaption className="p4-sub">{slot.caption}</figcaption>}
@@ -949,6 +959,9 @@ export const ReportTemplate = React.forwardRef<
                 {slotGroups.map((slots, groupIndex) => (
                   <React.Fragment key={`group-${groupIndex}`}>
                     {renderPhase(slots, groupIndex, "before")}
+                    {/* «أثناء» اختيارية: صفحتها تطلع بس إذا فيه صورة أثناء في هالمجموعة */}
+                    {slots.some((slot) => duringFor(slot.order)) &&
+                      renderPhase(slots, groupIndex, "during")}
                     {renderPhase(slots, groupIndex, "after")}
                   </React.Fragment>
                 ))}

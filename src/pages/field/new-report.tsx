@@ -46,6 +46,8 @@ interface IssueFormData {
     photos: string[];
     /** بنود فرعية متضمّنة تحت البند الفرعي (بدون تسعير مستقل) */
     inclusion_sub_item_ids: string[];
+    /** صياغة الفني للبند في التقرير (اختيارية) */
+    custom_label?: string;
   };
 
   case2Data: {
@@ -57,6 +59,7 @@ interface IssueFormData {
       unit_price: number;
       photo: string;
       inclusion_sub_item_ids: string[];
+      custom_label?: string;
     }[];
   };
 }
@@ -681,7 +684,8 @@ export default function NewReport() {
               spec_id: normalizeOptionalId(issue.case1Data.spec_id),
               quantity: issue.case1Data.quantity,
               unit_price: issue.case1Data.unit_price || getSubItemPrice(issue.case1Data.sub_item_id),
-              inclusion_sub_item_ids: issue.case1Data.inclusion_sub_item_ids
+              inclusion_sub_item_ids: issue.case1Data.inclusion_sub_item_ids,
+              custom_label: issue.case1Data.custom_label || null
             }]);
 
             await supabase.from("issue_photos").insert(
@@ -700,7 +704,8 @@ export default function NewReport() {
                 spec_id: normalizeOptionalId(item.spec_id),
                 quantity: item.quantity,
                 unit_price: item.unit_price || getSubItemPrice(item.sub_item_id),
-                inclusion_sub_item_ids: item.inclusion_sub_item_ids
+                inclusion_sub_item_ids: item.inclusion_sub_item_ids,
+                custom_label: item.custom_label || null
               }))
             );
 
@@ -1191,6 +1196,17 @@ export default function NewReport() {
                     }
                   />
 
+          <div className="space-y-1">
+            <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
+            <Input
+              value={currentIssue.case1Data.custom_label || ""}
+              onChange={(e) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_label: e.target.value } })}
+              placeholder={"مثال: توريد وتركيب فرش جديد لمصلى الرجال بسبب تهالك القديم"}
+              className="rounded-xl"
+            />
+            <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+          </div>
+
                   <div className="space-y-2">
                     <Label className="text-base font-semibold">المسبب *</Label>
                     <Select
@@ -1360,6 +1376,17 @@ export default function NewReport() {
                             });
                           }}
                         />
+
+          <div className="space-y-1">
+            <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
+            <Input
+              value={item.custom_label || ""}
+              onChange={(e) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_label: e.target.value }; setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} }); }}
+              placeholder={"اكتب الصياغة اللي تبيها تطلع تحت الصورة"}
+              className="rounded-xl"
+            />
+            <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+          </div>
 
                         <Select
                           value={item.cause_id}

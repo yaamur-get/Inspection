@@ -141,8 +141,11 @@ export const reportService = {
         return {
           ...issue,
           issue_items: itemsData.data || [],
-          issue_photos: allPhotos.filter((photo) => photo.phase !== "after"),
+          issue_photos: allPhotos.filter(
+            (photo) => photo.phase !== "after" && photo.phase !== "during"
+          ),
           issue_after_photos: allPhotos.filter((photo) => photo.phase === "after"),
+          issue_during_photos: allPhotos.filter((photo) => photo.phase === "during"),
         };
       })
     );
@@ -271,6 +274,7 @@ export const reportService = {
               cause_id: item.cause_id ?? null,
               spec_id: item.spec_id ?? null,
               archived_at: item.archived_at ?? null,
+              custom_label: item.custom_label ?? null,
             } as never])
             .select("id")
             .single();
@@ -332,13 +336,18 @@ export const reportService = {
     return finalId;
   },
 
-  /** يحفظ صورة «بعد التنفيذ» في مكانها (نفس ترتيب صورة «قبل») ويستبدل القديمة */
-  async setAfterPhoto(issueId: string, photoOrder: number, photoUrl: string) {
+  /** يحفظ صورة «بعد» أو «أثناء» في مكانها (نفس ترتيب صورة «قبل») ويستبدل القديمة */
+  async setAfterPhoto(
+    issueId: string,
+    photoOrder: number,
+    photoUrl: string,
+    phase: "after" | "during" = "after"
+  ) {
     const { error: deleteError } = await supabase
       .from("issue_photos")
       .delete()
       .eq("issue_id", issueId)
-      .eq("phase" as never, "after")
+      .eq("phase" as never, phase)
       .eq("photo_order", photoOrder);
     if (deleteError) throw deleteError;
 
@@ -346,8 +355,19 @@ export const reportService = {
       issue_id: issueId,
       photo_url: photoUrl,
       photo_order: photoOrder,
-      phase: "after",
+      phase,
     } as never]);
+    if (error) throw error;
+  },
+
+  /** يحذف صورة «أثناء» (اختيارية) */
+  async removePhasePhoto(issueId: string, photoOrder: number, phase: "after" | "during") {
+    const { error } = await supabase
+      .from("issue_photos")
+      .delete()
+      .eq("issue_id", issueId)
+      .eq("phase" as never, phase)
+      .eq("photo_order", photoOrder);
     if (error) throw error;
   },
 
