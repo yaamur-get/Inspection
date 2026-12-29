@@ -5,10 +5,13 @@
  * المدير (admin) مستثنى.
  */
 
-/** موقع مقر الجمعية — null يعني فحص المقر متوقف لين يُضبط */
-export const HQ_LOCATION: { lat: number; lng: number } | null = null;
+/** موقع مقر الجمعية (جمعية يعمر للعناية بالمساجد — الدمام) من رابط قوقل ماب الرسمي */
+export const HQ_LOCATION: { lat: number; lng: number } | null = { lat: 26.3960088, lng: 50.0775933 };
 
-/** المسافة المسموحة بالمتر */
+/** نطاق المقر بالمتر: داخله يُعتبر الفني في الجمعية */
+export const HQ_RADIUS_M = 200;
+
+/** المسافة المسموحة من المسجد بالمتر */
 export const SITE_RADIUS_M = 300;
 
 export const NOT_AT_MOSQUE_MESSAGE =
@@ -53,7 +56,7 @@ export const getCurrentPosition = () =>
 
 /** هل الموقع عند مقر الجمعية؟ */
 export const isAtHeadquarters = (pos: { lat: number; lng: number }) =>
-  !!HQ_LOCATION && distanceMeters(pos, HQ_LOCATION) <= SITE_RADIUS_M;
+  !!HQ_LOCATION && distanceMeters(pos, HQ_LOCATION) <= HQ_RADIUS_M;
 
 /**
  * يتحقق إن الفني عند المسجد. يرجّع null إذا مسموح، أو رسالة الرفض.
