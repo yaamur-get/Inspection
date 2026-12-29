@@ -66,6 +66,18 @@ type IssueInsert = Database["public"]["Tables"]["report_issues"]["Insert"];
 type IssueUpdate = Database["public"]["Tables"]["report_issues"]["Update"];
 
 const ACCEPTED_IMAGE_INPUT = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+
+/** خانات صور الحالة 1: 3 على الأقل، وخانة فاضية زيادة بعد آخر صورة حتى 9 */
+const MAX_CASE1_PHOTOS = 9;
+const case1PhotoSlots = (photos: string[]) => {
+  let last = -1;
+  photos.forEach((photo, index) => {
+    if (photo) last = index;
+  });
+  const count = Math.min(MAX_CASE1_PHOTOS, Math.max(3, last + 2));
+  return Array.from({ length: count }, (_, index) => index);
+};
+
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 
@@ -780,8 +792,8 @@ const uploadPhoto = async (file: File): Promise<string> => {
         alert("يرجى اختيار المواصفة للمشكلة");
         return false;
       }
-      if (currentIssue.case1Data.photos.filter((p) => p).length !== 3) {
-        alert("يرجى رفع 3 صور للمشكلة");
+      if (currentIssue.case1Data.photos.filter((p) => p).length < 3) {
+        alert("يرجى رفع 3 صور على الأقل للمشكلة");
         return false;
       }
       const case1Qty = Number(currentIssue.case1Data.quantity);
@@ -885,7 +897,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
         spec_id: item?.spec_id || item?.specs?.id || "",
         quantity: item?.quantity || 1,
         unit_price: item?.unit_price ?? item?.sub_items?.unit_price ?? 0,
-        photos: [photos[0] || "", photos[1] || "", photos[2] || ""],
+        photos: [...photos, "", "", ""].slice(0, Math.max(3, photos.length)),
         inclusion_sub_item_ids: getInclusionIds(item),
       };
     } else {
@@ -955,7 +967,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
           await issueService.insertIssueItems(savedIssue.id, [buildCase1ItemInput()]);
 
             await supabase.from("issue_photos").insert(
-              currentIssue.case1Data.photos.map((photoUrl, photoIndex) => ({
+              currentIssue.case1Data.photos.filter(Boolean).map((photoUrl, photoIndex) => ({
                 issue_id: savedIssue.id,
                 photo_url: photoUrl,
                 photo_order: photoIndex,
@@ -999,7 +1011,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
           await issueService.replaceIssueItems(editingIssueId, [buildCase1ItemInput()]);
 
           await supabase.from("issue_photos").insert(
-            currentIssue.case1Data.photos.map((photoUrl, photoIndex) => ({
+            currentIssue.case1Data.photos.filter(Boolean).map((photoUrl, photoIndex) => ({
               issue_id: editingIssueId,
               photo_url: photoUrl,
               photo_order: photoIndex,
@@ -1898,7 +1910,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
             <Label htmlFor="case1" className="flex-1 cursor-pointer">
               <div className="font-bold">حالة 1</div>
               <div className="text-sm text-yaamur-text-light">
-                بند فرعي واحد + كمية + 3 صور
+                بند فرعي واحد + كمية + 3 صور أو أكثر
               </div>
             </Label>
           </div>
@@ -2065,10 +2077,10 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
           <div className="space-y-2">
             <Label className="text-base font-semibold">
-              الصور (3 صور مطلوبة) *
+              الصور (3 صور على الأقل وحتى 9) *
             </Label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {[0, 1, 2].map((index) => (
+              {case1PhotoSlots(currentIssue.case1Data.photos).map((index) => (
                 <div key={index} className="space-y-2">
                   <Input
                     type="file"

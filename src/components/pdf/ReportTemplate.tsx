@@ -888,30 +888,32 @@ export const ReportTemplate = React.forwardRef<
             const afterFor = (order: number) =>
               afterPhotos.find((photo) => photo.photo_order === order)?.photo_url;
 
-            let slots: Array<{ key: string; order: number; before?: string; caption?: string }> = [];
+            type Slot = { key: string; order: number; before?: string; caption?: string };
+            let allSlots: Slot[] = [];
             let pageCaption = "";
             if (issue.issue_type === "single") {
               if (isItemArchived(items[0])) return null;
-              slots = photos.slice(0, 3).map((photo) => ({
+              allSlots = photos.map((photo) => ({
                 key: photo.id,
                 order: photo.photo_order,
                 before: photo.photo_url,
               }));
               pageCaption = subItemCaption(items[0], issue.main_items?.name_ar || "");
             } else {
-              slots = activeItemPhotoPairs(issue)
-                .slice(0, 3)
-                .map(({ item, photo }) => ({
-                  key: item.id,
-                  order: photo.photo_order,
-                  before: photo.photo_url,
-                  caption: subItemCaption(item),
-                }));
+              allSlots = activeItemPhotoPairs(issue).map(({ item, photo }) => ({
+                key: item.id,
+                order: photo.photo_order,
+                before: photo.photo_url,
+                caption: subItemCaption(item),
+              }));
             }
-            if (slots.length === 0) return null;
+            if (allSlots.length === 0) return null;
+            // كل 3 صور في صفحة، مثل نموذجهم اليدوي
+            const slotGroups: Slot[][] = [];
+            for (let i = 0; i < allSlots.length; i += 3) slotGroups.push(allSlots.slice(i, i + 3));
 
-            const renderPhase = (phase: "before" | "after") => (
-              <section key={`issue-${issueIndex}-${phase}`} className="page">
+            const renderPhase = (slots: Slot[], groupIndex: number, phase: "before" | "after") => (
+              <section key={`issue-${issueIndex}-${groupIndex}-${phase}`} className="page">
                 <Header />
                 <div className="content p4-wrap">
                   <div className="visit-title">تقرير الزيارة الميدانية</div>
@@ -944,8 +946,12 @@ export const ReportTemplate = React.forwardRef<
 
             return (
               <React.Fragment key={`issue-${issueIndex}`}>
-                {renderPhase("before")}
-                {renderPhase("after")}
+                {slotGroups.map((slots, groupIndex) => (
+                  <React.Fragment key={`group-${groupIndex}`}>
+                    {renderPhase(slots, groupIndex, "before")}
+                    {renderPhase(slots, groupIndex, "after")}
+                  </React.Fragment>
+                ))}
               </React.Fragment>
             );
           }
@@ -954,12 +960,16 @@ export const ReportTemplate = React.forwardRef<
           if (issue.issue_type === "single" && photos.length >= 3) {
             if (isItemArchived(items[0])) return null;
 
-            return (
-              <section key={`issue-${issueIndex}`} className="page">
+            // أكثر من 3 صور: كل 3 صور في صفحة
+            const photoGroups: typeof photos[] = [];
+            for (let i = 0; i < photos.length; i += 3) photoGroups.push(photos.slice(i, i + 3));
+
+            return photoGroups.map((group, groupIndex) => (
+              <section key={`issue-${issueIndex}-${groupIndex}`} className="page">
                 <Header />
                 <div className="content p4-wrap">
                   <div className="p4-row">
-                    {photos.slice(0, 3).map((photo, photoIndex) => (
+                    {group.map((photo, photoIndex) => (
                       <figure className="p4-card" key={photoIndex}>
                         <img
                           src={photo.photo_url}
@@ -980,7 +990,7 @@ export const ReportTemplate = React.forwardRef<
                 </div>
                 <Footer />
               </section>
-            );
+            ));
           }
 
           // multiple: كل صورة لبندها، فالبند المؤرشف يذهب هو وصورته وتبقى البقية

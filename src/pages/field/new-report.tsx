@@ -62,6 +62,17 @@ interface IssueFormData {
 }
 
 const ACCEPTED_IMAGE_INPUT = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+
+/** خانات صور الحالة 1: 3 على الأقل، وخانة فاضية زيادة بعد آخر صورة حتى 9 */
+const MAX_CASE1_PHOTOS = 9;
+const case1PhotoSlots = (photos: string[]) => {
+  let last = -1;
+  photos.forEach((photo, index) => {
+    if (photo) last = index;
+  });
+  const count = Math.min(MAX_CASE1_PHOTOS, Math.max(3, last + 2));
+  return Array.from({ length: count }, (_, index) => index);
+};
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 
@@ -544,8 +555,8 @@ export default function NewReport() {
         alert("الرجاء اختيار المواصفة");
         return false;
       }
-      if (currentIssue.case1Data.photos.filter(p => p).length !== 3) {
-        alert("الرجاء رفع 3 صور بالضبط للحالة الأولى");
+      if (currentIssue.case1Data.photos.filter(p => p).length < 3) {
+        alert("الرجاء رفع 3 صور على الأقل للحالة الأولى");
         return false;
       }
       if (currentIssue.case1Data.quantity <= 0) {
@@ -674,7 +685,7 @@ export default function NewReport() {
             }]);
 
             await supabase.from("issue_photos").insert(
-              issue.case1Data.photos.map((photoUrl, photoIndex) => ({
+              issue.case1Data.photos.filter(Boolean).map((photoUrl, photoIndex) => ({
                 issue_id: savedIssue.id,
                 photo_url: photoUrl,
                 photo_order: photoIndex
@@ -1116,7 +1127,7 @@ export default function NewReport() {
                     <RadioGroupItem value="case1" id="case1" />
                     <Label htmlFor="case1" className="flex-1 cursor-pointer">
                       <div className="font-bold">الحالة 1</div>
-                      <div className="text-sm text-yaamur-text-light">بند فرعي واحد + كمية + 3 صور</div>
+                      <div className="text-sm text-yaamur-text-light">بند فرعي واحد + كمية + 3 صور أو أكثر</div>
                     </Label>
                   </div>
                   <div className="flex items-center space-x-2 space-x-reverse border-2 border-yaamur-secondary-dark rounded-xl p-4">
@@ -1271,9 +1282,9 @@ export default function NewReport() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="text-base font-semibold">الصور (3 صور مطلوبة) *</Label>
+                    <Label className="text-base font-semibold">الصور (3 صور على الأقل وحتى 9) *</Label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      {[0, 1, 2].map((index) => (
+                      {case1PhotoSlots(currentIssue.case1Data.photos).map((index) => (
                         <div key={index} className="space-y-2">
                           <Input 
                             type="file" 
