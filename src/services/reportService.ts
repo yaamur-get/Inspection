@@ -136,10 +136,13 @@ export const reportService = {
             .eq("issue_id", issue.id)
         ]);
 
+        // صور «بعد التنفيذ» تنفصل عن صور «قبل» عشان باقي الشاشات تشتغل مثل ما هي
+        const allPhotos = (photosData.data || []) as Array<{ phase?: string | null }>;
         return {
           ...issue,
           issue_items: itemsData.data || [],
-          issue_photos: photosData.data || []
+          issue_photos: allPhotos.filter((photo) => photo.phase !== "after"),
+          issue_after_photos: allPhotos.filter((photo) => photo.phase === "after"),
         };
       })
     );
@@ -183,6 +186,169 @@ export const reportService = {
       throw error;
     }
     return data as Report;
+  },
+
+  /** التقرير الختامي المبني من تقرير معاينة (إن وُجد) */
+  async getFinalReportIdForSource(sourceReportId: string): Promise<string | null> {
+    const { data, error } = await supabase
+      .from("reports")
+      .select("id")
+      .eq("source_report_id" as never, sourceReportId)
+      .eq("report_kind" as never, "final")
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (error) {
+      console.error("Error fetching final report:", error);
+      throw error;
+    }
+    return (data && data[0]?.id) || null;
+  },
+
+  /**
+   * ينشئ التقرير الختامي كنسخة كاملة من تقرير المعاينة: نفس المسجد والملاحظات
+   * والبنود والكميات والأسعار، وصور المعاينة تصير صور «قبل».
+   * إذا كان له تقرير ختامي من قبل يرجّع نفسه بدل ما يكرر.
+   */
+  async createFinalFromInspection(sourceReportId: string, technicianId: string): Promise<string> {
+    const existingId = await this.getFinalReportIdForSource(sourceReportId);
+    if (existingId) return existingId;
+
+    const source = await this.getReportById(sourceReportId);
+    if (!source) throw new Error("تقرير المعاينة غير موجود");
+
+    const { data: created, error: createError } = await supabase
+      .from("reports")
+      .insert([{
+        mosque_id: source.mosque_id,
+        technician_id: technicianId,
+        status: "draft",
+        report_date: new Date().toISOString(),
+        map_photo_url: source.map_photo_url ?? null,
+        rq_number: source.rq_number ?? null,
+        report_type: source.report_type ?? "general",
+        report_kind: "final",
+        source_report_id: source.id,
+      } as never])
+      .select("id")
+      .single();
+
+    if (createError || !created) {
+      console.error("Error creating final report:", createError);
+      throw createError || new Error("تعذر إنشاء التقرير الختامي");
+    }
+
+    const finalId = (created as { id: string }).id;
+
+    try {
+      for (const issue of source.report_issues || []) {
+        const { data: newIssue, error: issueError } = await supabase
+          .from("report_issues")
+          .insert([{
+            report_id: finalId,
+            main_item_id: issue.main_item_id,
+            issue_type: issue.issue_type,
+            notes: issue.notes ?? null,
+          }])
+          .select("id")
+          .single();
+        if (issueError || !newIssue) throw issueError || new Error("تعذر نسخ الملاحظة");
+
+        // البنود بنفس ترتيبها (ترتيب البند يحدد أي صورة تقابله في حالة 2)
+        const items = [...(issue.issue_items || [])].sort(
+          (a, b) =>
+            (a.created_at || "").localeCompare(b.created_at || "") ||
+            a.id.localeCompare(b.id)
+        );
+        for (const item of items) {
+          const { data: newItem, error: itemError } = await supabase
+            .from("issue_items")
+            .insert([{
+              issue_id: newIssue.id,
+              sub_item_id: item.sub_item_id,
+              quantity: item.quantity,
+              unit_price: item.unit_price ?? null,
+              cause_id: item.cause_id ?? null,
+              spec_id: item.spec_id ?? null,
+              archived_at: item.archived_at ?? null,
+            } as never])
+            .select("id")
+            .single();
+          if (itemError || !newItem) throw itemError || new Error("تعذر نسخ البند");
+
+          const inclusions = item.inclusions || [];
+          if (inclusions.length > 0) {
+            const { error: incError } = await supabase.from("issue_item_inclusions").insert(
+              inclusions.map((inc) => ({
+                issue_item_id: (newItem as { id: string }).id,
+                sub_item_id: inc.sub_item_id,
+                sort_order: inc.sort_order,
+              }))
+            );
+            if (incError) throw incError;
+          }
+        }
+
+        const photos = issue.issue_photos || [];
+        if (photos.length > 0) {
+          const { error: photoError } = await supabase.from("issue_photos").insert(
+            photos.map((photo) => ({
+              issue_id: newIssue.id,
+              photo_url: photo.photo_url,
+              photo_order: photo.photo_order,
+            }))
+          );
+          if (photoError) throw photoError;
+        }
+      }
+    } catch (error) {
+      // النسخ ما اكتمل: نحذف التقرير الناقص بكل ما نُسخ منه عشان ما يبقى نصفه
+      try {
+        const { data: copiedIssues } = await supabase
+          .from("report_issues")
+          .select("id")
+          .eq("report_id", finalId);
+        const issueIds = (copiedIssues || []).map((row) => row.id);
+        if (issueIds.length > 0) {
+          const { data: copiedItems } = await supabase
+            .from("issue_items")
+            .select("id")
+            .in("issue_id", issueIds);
+          const itemIds = (copiedItems || []).map((row) => row.id);
+          if (itemIds.length > 0) {
+            await supabase.from("issue_item_inclusions").delete().in("issue_item_id", itemIds);
+          }
+          await supabase.from("issue_items").delete().in("issue_id", issueIds);
+          await supabase.from("issue_photos").delete().in("issue_id", issueIds);
+          await supabase.from("report_issues").delete().in("id", issueIds);
+        }
+        await supabase.from("reports").delete().eq("id", finalId);
+      } catch (cleanupError) {
+        console.error("Final report cleanup failed:", cleanupError);
+      }
+      throw error;
+    }
+
+    return finalId;
+  },
+
+  /** يحفظ صورة «بعد التنفيذ» في مكانها (نفس ترتيب صورة «قبل») ويستبدل القديمة */
+  async setAfterPhoto(issueId: string, photoOrder: number, photoUrl: string) {
+    const { error: deleteError } = await supabase
+      .from("issue_photos")
+      .delete()
+      .eq("issue_id", issueId)
+      .eq("phase" as never, "after")
+      .eq("photo_order", photoOrder);
+    if (deleteError) throw deleteError;
+
+    const { error } = await supabase.from("issue_photos").insert([{
+      issue_id: issueId,
+      photo_url: photoUrl,
+      photo_order: photoOrder,
+      phase: "after",
+    } as never]);
+    if (error) throw error;
   },
 
   async deleteReport(id: string) {

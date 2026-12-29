@@ -12,6 +12,10 @@ export type Report = Database["public"]["Tables"]["reports"]["Row"] & {
   map_photo_url?: string | null;
   rq_number?: string | null;
   report_type?: "general" | "linked";
+  /** inspection = تقرير معاينة، final = تقرير ختامي (نسخة من المعاينة + صور بعد التنفيذ) */
+  report_kind?: "inspection" | "final";
+  /** للتقرير الختامي: تقرير المعاينة اللي انبنى منه */
+  source_report_id?: string | null;
   mosques: Mosque;
   report_issues: Issue[];
 };
@@ -20,7 +24,10 @@ export type Issue = Omit<Database["public"]["Tables"]["report_issues"]["Row"], '
   notes?: string | null;
   main_items: MainItem;
   issue_items: IssueItem[];
+  /** صور «قبل» (كل صور المعاينة) */
   issue_photos: IssuePhoto[];
+  /** صور «بعد التنفيذ» — في التقرير الختامي فقط، مرتبة بنفس ترتيب صور «قبل» */
+  issue_after_photos?: IssuePhoto[];
 };
 export type IssueItemInclusion = Database["public"]["Tables"]["issue_item_inclusions"]["Row"] & {
   sub_items: SubItem | null;

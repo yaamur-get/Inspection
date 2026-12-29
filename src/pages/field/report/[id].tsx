@@ -97,6 +97,9 @@ export default function EditReport() {
   const [isSaving, setIsSaving] = useState(false);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isMarkingReportCompleted, setIsMarkingReportCompleted] = useState(false);
+  const [isOpeningFinalReport, setIsOpeningFinalReport] = useState(false);
+  const [finalReportId, setFinalReportId] = useState<string | null>(null);
+  const [uploadingAfterKey, setUploadingAfterKey] = useState<string | null>(null);
   const [includeTerms, setIncludeTerms] = useState(true);
   const [hideCostDetails, setHideCostDetails] = useState(false);
   // بعض الجهات لا تقبل احتساب نسبة تشغيلية، فيُخفى الصف ويُحسب الإجمالي بدونه
@@ -329,6 +332,22 @@ export default function EditReport() {
     }
   }, [id, isAuthLoading, loadReport, logTrace, user]);
 
+  // هل لتقرير المعاينة هذا تقرير ختامي من قبل؟ (عشان الزر يفتحه بدل ما ينشئ جديد)
+  useEffect(() => {
+    setFinalReportId(null);
+    if (!report || report.report_kind === "final" || report.status !== "completed") return;
+    let cancelled = false;
+    reportService
+      .getFinalReportIdForSource(report.id)
+      .then((foundId) => {
+        if (!cancelled) setFinalReportId(foundId);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [report?.id, report?.status, report?.report_kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (user) {
       loadItems();
@@ -490,9 +509,14 @@ export default function EditReport() {
         timeStyle: "short",
       });
 
-      const subject = report.mosques.name;
+      const subject =
+        report.report_kind === "final"
+          ? `التقرير الختامي - ${report.mosques.name}`
+          : report.mosques.name;
       const bodyLines = [
-        "تم الانتهاء من تقرير المعاينة وهو جاهز.",
+        report.report_kind === "final"
+          ? "تم الانتهاء من التقرير الختامي وهو جاهز."
+          : "تم الانتهاء من تقرير المعاينة وهو جاهز.",
         "",
         `اسم المسجد: ${report.mosques.name}`,
         `المدينة: ${report.mosques.city || "غير متوفر"}`,
@@ -527,6 +551,83 @@ export default function EditReport() {
       });
     } finally {
       setIsMarkingReportCompleted(false);
+    }
+  };
+
+  /** يفتح التقرير الختامي لتقرير المعاينة المكتمل (ينشئه أول مرة كنسخة منه) */
+  const handleOpenFinalReport = async () => {
+    if (!report || !user || isOpeningFinalReport) return;
+    setIsOpeningFinalReport(true);
+    try {
+      const id = await reportService.createFinalFromInspection(report.id, user.id);
+      setFinalReportId(id);
+      router.push(`/field/report/${id}`);
+    } catch (error) {
+      console.error("Open final report error:", error);
+      toast({
+        title: "تعذر فتح التقرير الختامي",
+        description: error instanceof Error ? error.message : "حدث خطأ غير متوقع",
+        variant: "destructive",
+      });
+    } finally {
+      setIsOpeningFinalReport(false);
+    }
+  };
+
+  /** رفع صورة «بعد التنفيذ» لنفس مكان صورة «قبل» */
+  const handleAfterPhotoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    issueId: string,
+    photoOrder: number
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!isSupportedImageFile(file)) {
+      showUnsupportedImageToast();
+      return;
+    }
+    const key = `${issueId}:${photoOrder}`;
+    setUploadingAfterKey(key);
+    try {
+      const url = await uploadPhoto(file);
+      await reportService.setAfterPhoto(issueId, photoOrder, url);
+      setReport((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          report_issues: prev.report_issues.map((issue) => {
+            if (issue.id !== issueId) return issue;
+            const others = (issue.issue_after_photos || []).filter(
+              (photo) => photo.photo_order !== photoOrder
+            );
+            return {
+              ...issue,
+              issue_after_photos: [
+                ...others,
+                {
+                  id: `local-${key}`,
+                  issue_id: issueId,
+                  issue_item_id: null,
+                  photo_url: url,
+                  photo_order: photoOrder,
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            };
+          }),
+        };
+      });
+      toast({ title: "تم رفع صورة بعد التنفيذ" });
+    } catch (error) {
+      console.error("After photo upload error:", error);
+      toast({
+        title: "تعذر رفع الصورة",
+        description: error instanceof Error ? error.message : "حدث خطأ أثناء رفع الصورة",
+        variant: "destructive",
+      });
+    } finally {
+      setUploadingAfterKey(null);
     }
   };
 
@@ -874,7 +975,17 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
         await issueService.updateIssue(editingIssueId, updateData);
 
-        await supabase.from("issue_photos").delete().eq("issue_id", editingIssueId);
+        // نحذف صور «قبل» فقط؛ صور «بعد التنفيذ» في التقرير الختامي تبقى
+        const beforePhotoIds = (
+          report.report_issues.find((issue) => issue.id === editingIssueId)?.issue_photos || []
+        ).map((photo) => photo.id);
+        if (beforePhotoIds.length > 0) {
+          await supabase
+            .from("issue_photos")
+            .delete()
+            .eq("issue_id", editingIssueId)
+            .in("id", beforePhotoIds);
+        }
 
         if (currentIssue.caseType === "case1") {
           await issueService.replaceIssueItems(editingIssueId, [buildCase1ItemInput()]);
@@ -1113,6 +1224,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
   const case1AvailableSpecs = getAvailableSpecs(currentIssue.case1Data.sub_item_id);
   const isTechnicianUser = user?.role === "technician" || user?.role === "tech";
   const isReportCompleted = report.status === "completed";
+  const isFinalReport = report.report_kind === "final";
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-yaamur-secondary via-white to-yaamur-secondary/50 p-4 md:p-8" dir="rtl">
@@ -1344,8 +1456,33 @@ const uploadPhoto = async (file: File): Promise<string> => {
                           ? "جاري اعتماد التقرير..."
                           : isReportCompleted
                             ? "تم الانتهاء من التقرير من قبل الفني"
-                            : "تم الانتهاء من تقرير المعاينة"}
+                            : isFinalReport
+                              ? "تم الانتهاء من التقرير الختامي"
+                              : "تم الانتهاء من تقرير المعاينة"}
                       </Button>
+                    )}
+
+                    {isReportCompleted && !isFinalReport && (
+                      <Button
+                        type="button"
+                        onClick={handleOpenFinalReport}
+                        disabled={isOpeningFinalReport}
+                        className="w-full h-12 rounded-xl bg-purple-700 text-white hover:bg-purple-800"
+                      >
+                        {isOpeningFinalReport
+                          ? "جاري تجهيز التقرير الختامي..."
+                          : finalReportId
+                            ? "فتح التقرير الختامي"
+                            : "اذهب إلى التقرير الختامي"}
+                      </Button>
+                    )}
+
+                    {isFinalReport && report.source_report_id && (
+                      <Link href={`/field/report/${report.source_report_id}`} className="block">
+                        <Button type="button" variant="outline" className="w-full h-12 rounded-xl">
+                          الرجوع لتقرير المعاينة
+                        </Button>
+                      </Link>
                     )}
 
                     <Button
@@ -1595,6 +1732,63 @@ const uploadPhoto = async (file: File): Promise<string> => {
                                   );
                                 });
                               })()}
+                            </div>
+                          </div>
+                        )}
+
+                        {isFinalReport && issue.issue_photos && issue.issue_photos.length > 0 && (
+                          <div className="mt-4 rounded-xl border-2 border-purple-200 bg-purple-50/40 p-3">
+                            <h5 className="font-semibold text-purple-800 mb-2">
+                              صور قبل وبعد التنفيذ
+                            </h5>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              {orderedIssuePhotos(issue).map((photo) => {
+                                const after = (issue.issue_after_photos || []).find(
+                                  (p) => p.photo_order === photo.photo_order
+                                );
+                                const key = `${issue.id}:${photo.photo_order}`;
+                                const inputId = `after-${key}`;
+                                return (
+                                  <div key={photo.id} className="space-y-2">
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <div>
+                                        <div className="text-xs text-yaamur-text-light mb-1">قبل</div>
+                                        <div className="relative h-24 rounded-lg overflow-hidden border">
+                                          <Image src={photo.photo_url} alt="قبل" fill className="object-cover" sizes="25vw" />
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <div className="text-xs text-yaamur-text-light mb-1">بعد</div>
+                                        <div className="relative h-24 rounded-lg overflow-hidden border border-dashed border-purple-300 bg-white flex items-center justify-center">
+                                          {after ? (
+                                            <Image src={after.photo_url} alt="بعد" fill className="object-cover" sizes="25vw" />
+                                          ) : (
+                                            <span className="text-xs text-gray-400">لا توجد</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <label
+                                      htmlFor={inputId}
+                                      className="block text-center text-sm cursor-pointer rounded-lg bg-purple-700 text-white py-2 hover:bg-purple-800"
+                                    >
+                                      {uploadingAfterKey === key
+                                        ? "جاري الرفع..."
+                                        : after
+                                          ? "تغيير صورة بعد"
+                                          : "رفع صورة بعد"}
+                                    </label>
+                                    <input
+                                      id={inputId}
+                                      type="file"
+                                      accept={ACCEPTED_IMAGE_INPUT}
+                                      className="hidden"
+                                      disabled={uploadingAfterKey !== null}
+                                      onChange={(e) => handleAfterPhotoChange(e, issue.id, photo.photo_order)}
+                                    />
+                                  </div>
+                                );
+                              })}
                             </div>
                           </div>
                         )}

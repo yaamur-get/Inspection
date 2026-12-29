@@ -46,6 +46,7 @@ export const ReportTemplate = React.forwardRef<
 
   const mosques = report.mosques;
   const issues = report.report_issues || [];
+  const isFinalReport = report.report_kind === "final";
   const mapLikePhoto =
     report.map_photo_url ||
     (issues[0]?.issue_photos && issues[0].issue_photos[0]
@@ -416,6 +417,68 @@ export const ReportTemplate = React.forwardRef<
         }
 
         /* Issue pages (page 3 & 4 style) */
+        .ba-wrap{
+          display:flex;
+          flex-direction:column;
+          align-items:center;
+          gap:10px;
+        }
+
+        .ba-grid{
+          display:grid;
+          grid-template-columns:70px repeat(3, 250px);
+          grid-auto-rows:auto;
+          gap:12px 22px;
+          align-items:center;
+          justify-content:center;
+        }
+
+        .ba-label{
+          grid-column:1;
+          writing-mode:vertical-rl;
+          transform:rotate(180deg);
+          justify-self:center;
+          padding:14px 8px;
+          border-radius:10px;
+          color:#fff;
+          font-size:20px;
+          font-weight:700;
+        }
+
+        .ba-before{ background:#b45309; }
+        .ba-after{ background:#0e4d3b; }
+
+        .ba-cell{
+          display:flex;
+          flex-direction:column;
+          align-items:center;
+          gap:4px;
+          margin:0;
+        }
+
+        .ba-cell img,
+        .ba-empty{
+          width:250px;
+          height:190px;
+          object-fit:cover;
+          background:#f3f4f6;
+          border-radius:6px;
+        }
+
+        .ba-empty{
+          display:flex;
+          align-items:center;
+          justify-content:center;
+          color:#9ca3af;
+          font-size:14px;
+          border:1px dashed #d1d5db;
+        }
+
+        .ba-cap{
+          font-size:14px;
+          text-align:center;
+        }
+
         .p4-wrap{
           display:flex;
           flex-direction:column;
@@ -736,7 +799,7 @@ export const ReportTemplate = React.forwardRef<
                 <img src="/logo/logo-brand.svg" alt="" />
               </div>
               <div className="title-card">
-                <h1>تقرير المعاينة</h1>
+                <h1>{isFinalReport ? "التقرير الختامي" : "تقرير المعاينة"}</h1>
                 <div className="subtitle">
                   {mosques?.name || "غير محدد"}
                 </div>
@@ -838,6 +901,71 @@ export const ReportTemplate = React.forwardRef<
         {issues.map((issue, issueIndex) => {
           const photos = orderedIssuePhotos(issue);
           const items = orderedIssueItems(issue);
+
+          // التقرير الختامي: كل صورة «قبل» وتحتها صورة «بعد التنفيذ» بنفس الترتيب
+          if (isFinalReport) {
+            const afterPhotos = issue.issue_after_photos || [];
+            const afterFor = (order: number) =>
+              afterPhotos.find((photo) => photo.photo_order === order)?.photo_url;
+
+            let columns: Array<{ key: string; before?: string; after?: string; caption?: string }> = [];
+            if (issue.issue_type === "single") {
+              if (isItemArchived(items[0])) return null;
+              columns = photos.slice(0, 3).map((photo) => ({
+                key: photo.id,
+                before: photo.photo_url,
+                after: afterFor(photo.photo_order),
+              }));
+            } else {
+              columns = activeItemPhotoPairs(issue)
+                .slice(0, 3)
+                .map(({ item, photo }) => ({
+                  key: item.id,
+                  before: photo.photo_url,
+                  after: afterFor(photo.photo_order),
+                  caption: subItemCaption(item),
+                }));
+            }
+            if (columns.length === 0) return null;
+
+            return (
+              <section key={`issue-${issueIndex}`} className="page">
+                <Header />
+                <div className="content ba-wrap">
+                  <div className="p4-main">
+                    {issue.main_items?.name_ar || "بند اساسي غير محدد"}
+                  </div>
+                  {issue.issue_type === "single" && items[0] && (
+                    <div className="p4-sub">{subItemCaption(items[0], "بند فرعي غير محدد")}</div>
+                  )}
+                  <div className="ba-grid">
+                    <div className="ba-label ba-before">قبل</div>
+                    {columns.map((col) => (
+                      <figure className="ba-cell" key={`b-${col.key}`}>
+                        {col.before ? (
+                          <img src={col.before} alt="قبل" crossOrigin="anonymous" />
+                        ) : (
+                          <div className="ba-empty">لا توجد صورة</div>
+                        )}
+                      </figure>
+                    ))}
+                    <div className="ba-label ba-after">بعد</div>
+                    {columns.map((col) => (
+                      <figure className="ba-cell" key={`a-${col.key}`}>
+                        {col.after ? (
+                          <img src={col.after} alt="بعد" crossOrigin="anonymous" />
+                        ) : (
+                          <div className="ba-empty">لا توجد صورة</div>
+                        )}
+                        {col.caption && <figcaption className="ba-cap">{col.caption}</figcaption>}
+                      </figure>
+                    ))}
+                  </div>
+                </div>
+                <Footer />
+              </section>
+            );
+          }
 
           // single: الصور الثلاث كلها لبند واحد، فأرشفته تُسقط الصفحة كاملة
           if (issue.issue_type === "single" && photos.length >= 3) {

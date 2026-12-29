@@ -310,7 +310,12 @@ export default function Dashboard() {
                               </div>
                             </div>
 
-                            <div className="mt-2">
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {(report as { report_kind?: string }).report_kind === "final" && (
+                                <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-purple-100 text-purple-700">
+                                  تقرير ختامي
+                                </span>
+                              )}
                               <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${
                                 report.status === "completed" 
                                   ? "bg-green-100 text-green-700" 

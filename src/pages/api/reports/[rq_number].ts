@@ -44,7 +44,8 @@ export default async function handler(
 
   try {
     // نفس منطق reportService: نبدأ من reports + mosque
-    const { data: report, error: reportError } = await supabase
+    // التقرير الختامي ياخذ نفس رقم الطلب، فنستبعده ونرجّع تقرير المعاينة فقط
+    const { data: candidates, error: reportError } = await supabase
       .from("reports")
       .select(
         `
@@ -54,7 +55,10 @@ export default async function handler(
       )
       .filter("rq_number", "eq", rqNumber.trim())
       .filter("report_type", "eq", "linked")
-      .single();
+      .order("created_at", { ascending: true });
+    const report = (candidates || []).find(
+      (row) => (row as { report_kind?: string }).report_kind !== "final"
+    );
 
     if (reportError || !report) {
       return res.status(404).json({ error: "Linked report not found" });
