@@ -435,10 +435,8 @@ export const ReportTemplate = React.forwardRef<
 
         .ba-label{
           grid-column:1;
-          writing-mode:vertical-rl;
-          transform:rotate(180deg);
           justify-self:center;
-          padding:14px 8px;
+          padding:8px 12px;
           border-radius:10px;
           color:#fff;
           font-size:20px;
