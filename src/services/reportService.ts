@@ -9,6 +9,7 @@ type ReportInsert = Database["public"]["Tables"]["reports"]["Insert"] & {
 };
 type ReportUpdate = Database["public"]["Tables"]["reports"]["Update"] & {
   map_photo_url?: string | null;
+  stamp_url?: string | null;
   rq_number?: string | null;
   report_type?: "general" | "linked";
 };
@@ -232,6 +233,7 @@ export const reportService = {
         report_type: source.report_type ?? "general",
         report_kind: "final",
         source_report_id: source.id,
+        stamp_url: source.stamp_url ?? null,
       } as never])
       .select("id")
       .single();

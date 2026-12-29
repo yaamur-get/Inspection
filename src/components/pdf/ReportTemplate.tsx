@@ -152,6 +152,11 @@ export const ReportTemplate = React.forwardRef<
           alt=""
         />
       </div>
+      {report.stamp_url && (
+        <div className="top-stamp">
+          <img src={report.stamp_url} alt="" crossOrigin="anonymous" />
+        </div>
+      )}
     </>
   );
 
@@ -271,6 +276,20 @@ export const ReportTemplate = React.forwardRef<
           top:-39px;
           height:30px;
           max-width:300px;
+        }
+
+        .top-stamp{
+          position:absolute;
+          left:270px;
+          top:8px;
+          height:68px;
+          display:flex;
+          align-items:center;
+        }
+        .top-stamp img{
+          height:64px;
+          max-width:180px;
+          object-fit:contain;
         }
 
         .top-logoM{ left:190px; }

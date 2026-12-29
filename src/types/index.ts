@@ -16,6 +16,8 @@ export type Report = Database["public"]["Tables"]["reports"]["Row"] & {
   report_kind?: "inspection" | "final";
   /** للتقرير الختامي: تقرير المعاينة اللي انبنى منه */
   source_report_id?: string | null;
+  /** ختم/شعار اختياري يظهر في رأس صفحات التقرير */
+  stamp_url?: string | null;
   mosques: Mosque;
   report_issues: Issue[];
 };

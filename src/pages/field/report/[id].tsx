@@ -116,6 +116,8 @@ export default function EditReport() {
   const [isOpeningFinalReport, setIsOpeningFinalReport] = useState(false);
   const [finalReportId, setFinalReportId] = useState<string | null>(null);
   const [uploadingAfterKey, setUploadingAfterKey] = useState<string | null>(null);
+  const [isUploadingStamp, setIsUploadingStamp] = useState(false);
+  const stampInputRef = useRef<HTMLInputElement>(null);
   const [includeTerms, setIncludeTerms] = useState(true);
   const [hideCostDetails, setHideCostDetails] = useState(false);
   // بعض الجهات لا تقبل احتساب نسبة تشغيلية، فيُخفى الصف ويُحسب الإجمالي بدونه
@@ -662,6 +664,40 @@ export default function EditReport() {
       });
     } finally {
       setUploadingAfterKey(null);
+    }
+  };
+
+  /** ختم/شعار اختياري (مثل إحسان) يظهر في رأس صفحات التقرير */
+  const handleStampChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !report) return;
+    if (!isSupportedImageFile(file)) {
+      showUnsupportedImageToast();
+      return;
+    }
+    setIsUploadingStamp(true);
+    try {
+      const url = await uploadPhoto(file);
+      await reportService.updateReport(report.id, { stamp_url: url });
+      setReport((prev) => (prev ? { ...prev, stamp_url: url } : prev));
+      toast({ title: "تم إضافة الختم" });
+    } catch (error) {
+      console.error("Stamp upload error:", error);
+      toast({ title: "تعذر رفع الختم", variant: "destructive" });
+    } finally {
+      setIsUploadingStamp(false);
+    }
+  };
+
+  const handleRemoveStamp = async () => {
+    if (!report) return;
+    try {
+      await reportService.updateReport(report.id, { stamp_url: null });
+      setReport((prev) => (prev ? { ...prev, stamp_url: null } : prev));
+    } catch (error) {
+      console.error("Stamp remove error:", error);
+      toast({ title: "تعذر إزالة الختم", variant: "destructive" });
     }
   };
 
@@ -1550,6 +1586,28 @@ const uploadPhoto = async (file: File): Promise<string> => {
                       </Link>
                     )}
 
+                    <div className="rounded-xl border border-yaamur-secondary/70 bg-white/80 p-3 space-y-2">
+                      <div className="text-sm text-yaamur-text">ختم / شعار في التقرير (اختياري)</div>
+                      {report.stamp_url ? (
+                        <div className="flex items-center gap-3">
+                          <div className="relative h-14 w-24 rounded border bg-white">
+                            <Image src={report.stamp_url} alt="الختم" fill className="object-contain" sizes="96px" />
+                          </div>
+                          <Button type="button" variant="outline" size="sm" onClick={() => stampInputRef.current?.click()} disabled={isUploadingStamp}>
+                            تغيير
+                          </Button>
+                          <Button type="button" variant="outline" size="sm" className="text-red-600" onClick={handleRemoveStamp}>
+                            إزالة
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button type="button" variant="outline" className="w-full h-10 rounded-xl" onClick={() => stampInputRef.current?.click()} disabled={isUploadingStamp}>
+                          {isUploadingStamp ? "جاري رفع الختم..." : "إضافة ختم (مثل إحسان)"}
+                        </Button>
+                      )}
+                      <input ref={stampInputRef} type="file" accept={ACCEPTED_IMAGE_INPUT} className="hidden" onChange={handleStampChange} />
+                    </div>
+
                     <Button
                       type="button"
                       variant="outline"
@@ -1801,7 +1859,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                           </div>
                         )}
 
-                        {isFinalReport && issue.issue_photos && issue.issue_photos.length > 0 && (
+                        {isFinalReport && !isIssueFullyArchived(issue) && issue.issue_photos && issue.issue_photos.length > 0 && (
                           <div className="mt-4 rounded-xl border-2 border-purple-200 bg-purple-50/40 p-3">
                             <h5 className="font-semibold text-purple-800 mb-1">
                               صور قبل وأثناء وبعد التنفيذ
