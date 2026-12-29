@@ -1844,6 +1844,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                                             id={inputId}
                                             type="file"
                                             accept={ACCEPTED_IMAGE_INPUT}
+                                            capture={isFieldTechnician(user?.role) ? "environment" : undefined}
                                             className="hidden"
                                             disabled={uploadingAfterKey !== null}
                                             onChange={(e) => handleAfterPhotoChange(e, issue.id, photo.photo_order, phase)}
