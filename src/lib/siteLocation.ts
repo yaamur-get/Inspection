@@ -5,6 +5,12 @@
  * المدير (admin) مستثنى.
  */
 
+/**
+ * مفتاح التحقق من الموقع. false = موقوف مؤقتاً (للتجربة من الجمعية).
+ * رجّعه true بعد التجربة.
+ */
+export const LOCATION_CHECK_ENABLED = false;
+
 /** موقع مقر الجمعية (جمعية يعمر للعناية بالمساجد — الدمام) من رابط قوقل ماب الرسمي */
 export const HQ_LOCATION: { lat: number; lng: number } | null = { lat: 26.3960088, lng: 50.0775933 };
 
@@ -18,7 +24,7 @@ export const NOT_AT_MOSQUE_MESSAGE =
   "أنت لست في موقع المسجد. لازم تكون عند المسجد عشان تكمل.";
 
 export const isFieldTechnician = (role?: string | null) =>
-  role === "tech" || role === "technician";
+  LOCATION_CHECK_ENABLED && (role === "tech" || role === "technician");
 
 /** المسافة بين نقطتين بالمتر */
 export const distanceMeters = (
