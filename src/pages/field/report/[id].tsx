@@ -332,6 +332,14 @@ export default function EditReport() {
     }
   }, [id, isAuthLoading, loadReport, logTrace, user]);
 
+  // التقرير الختامي يبدأ مثل نموذجهم اليدوي: كميات بدون أسعار وبدون شروط (يقدر يغيرها)
+  useEffect(() => {
+    if (report?.report_kind === "final") {
+      setHideCostDetails(true);
+      setIncludeTerms(false);
+    }
+  }, [report?.id, report?.report_kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // هل لتقرير المعاينة هذا تقرير ختامي من قبل؟ (عشان الزر يفتحه بدل ما ينشئ جديد)
   useEffect(() => {
     setFinalReportId(null);

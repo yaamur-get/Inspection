@@ -126,14 +126,18 @@ export const ReportTemplate = React.forwardRef<
     isOperational: true,
   };
 
-  const costTableBaseTitle = hideCostDetails ? "جدول الكميات" : "جدول التكلفة";
+  const costTableBaseTitle = isFinalReport
+    ? "بنود الصيانة والتكاليف"
+    : hideCostDetails
+      ? "جدول الكميات"
+      : "جدول التكلفة";
   const visibleCostRows =
     hideCostDetails || hideOperationalExpense
       ? itemRows
       : [...itemRows, operationalRow];
   const costTablePages = chunkRowsByWeight(visibleCostRows, COST_ROWS_PER_PAGE);
   const normalizedCostTablePages = costTablePages.length > 0 ? costTablePages : [[]];
-  const specTablePages = chunkRowsByWeight(specRows, SPEC_ROWS_PER_PAGE);
+  const specTablePages = isFinalReport ? [] : chunkRowsByWeight(specRows, SPEC_ROWS_PER_PAGE);
 
   // =====  =====
   const Header: React.FC = () => (
@@ -417,65 +421,43 @@ export const ReportTemplate = React.forwardRef<
         }
 
         /* Issue pages (page 3 & 4 style) */
-        .ba-wrap{
-          display:flex;
-          flex-direction:column;
-          align-items:center;
-          gap:10px;
-        }
-
-        .ba-grid{
-          display:grid;
-          grid-template-columns:70px repeat(3, 250px);
-          grid-auto-rows:auto;
-          gap:12px 22px;
-          align-items:center;
-          justify-content:center;
-        }
-
-        .ba-label{
-          grid-column:1;
-          justify-self:center;
-          padding:8px 12px;
-          border-radius:10px;
-          color:#fff;
-          font-size:20px;
+        .visit-title{
+          color:#0e4d3b;
+          font-size:24px;
           font-weight:700;
+          text-align:center;
+          margin-top:-18px;
         }
 
-        .ba-before{ background:#b45309; }
-        .ba-after{ background:#0e4d3b; }
-
-        .ba-cell{
-          display:flex;
-          flex-direction:column;
-          align-items:center;
-          gap:4px;
-          margin:0;
-        }
-
-        .ba-cell img,
-        .ba-empty{
-          width:250px;
-          height:190px;
-          object-fit:cover;
-          background:#f3f4f6;
-          border-radius:6px;
+        .ba-card{
+          position:relative;
         }
 
         .ba-empty{
+          width:100%;
+          height:380px;
           display:flex;
           align-items:center;
           justify-content:center;
+          background:#f3f4f6;
           color:#9ca3af;
-          font-size:14px;
+          font-size:16px;
           border:1px dashed #d1d5db;
         }
 
-        .ba-cap{
-          font-size:14px;
-          text-align:center;
+        .ba-tag{
+          position:absolute;
+          top:110px;
+          background:#f2c94c;
+          color:#1f2d2a;
+          font-size:16px;
+          font-weight:700;
+          padding:4px 16px;
+          border-radius:3px;
         }
+
+        .ba-tag-right{ right:-14px; }
+        .ba-tag-left{ left:-14px; }
 
         .p4-wrap{
           display:flex;
@@ -900,68 +882,71 @@ export const ReportTemplate = React.forwardRef<
           const photos = orderedIssuePhotos(issue);
           const items = orderedIssueItems(issue);
 
-          // التقرير الختامي: كل صورة «قبل» وتحتها صورة «بعد التنفيذ» بنفس الترتيب
+          // التقرير الختامي مثل نموذجهم اليدوي: صفحة «قبل» بثلاث صور ثم صفحة «بعد» بنفس الترتيب
           if (isFinalReport) {
             const afterPhotos = issue.issue_after_photos || [];
             const afterFor = (order: number) =>
               afterPhotos.find((photo) => photo.photo_order === order)?.photo_url;
 
-            let columns: Array<{ key: string; before?: string; after?: string; caption?: string }> = [];
+            let slots: Array<{ key: string; order: number; before?: string; caption?: string }> = [];
+            let pageCaption = "";
             if (issue.issue_type === "single") {
               if (isItemArchived(items[0])) return null;
-              columns = photos.slice(0, 3).map((photo) => ({
+              slots = photos.slice(0, 3).map((photo) => ({
                 key: photo.id,
+                order: photo.photo_order,
                 before: photo.photo_url,
-                after: afterFor(photo.photo_order),
               }));
+              pageCaption = subItemCaption(items[0], issue.main_items?.name_ar || "");
             } else {
-              columns = activeItemPhotoPairs(issue)
+              slots = activeItemPhotoPairs(issue)
                 .slice(0, 3)
                 .map(({ item, photo }) => ({
                   key: item.id,
+                  order: photo.photo_order,
                   before: photo.photo_url,
-                  after: afterFor(photo.photo_order),
                   caption: subItemCaption(item),
                 }));
             }
-            if (columns.length === 0) return null;
+            if (slots.length === 0) return null;
 
-            return (
-              <section key={`issue-${issueIndex}`} className="page">
+            const renderPhase = (phase: "before" | "after") => (
+              <section key={`issue-${issueIndex}-${phase}`} className="page">
                 <Header />
-                <div className="content ba-wrap">
-                  <div className="p4-main">
-                    {issue.main_items?.name_ar || "بند اساسي غير محدد"}
+                <div className="content p4-wrap">
+                  <div className="visit-title">تقرير الزيارة الميدانية</div>
+                  <div className="p4-row">
+                    {slots.map((slot, slotIndex) => {
+                      const url = phase === "before" ? slot.before : afterFor(slot.order);
+                      const showTag = slotIndex === 0 || slotIndex === slots.length - 1;
+                      return (
+                        <figure className="p4-card ba-card" key={`${phase}-${slot.key}`}>
+                          {url ? (
+                            <img src={url} alt={phase === "before" ? "قبل" : "بعد"} crossOrigin="anonymous" />
+                          ) : (
+                            <div className="ba-empty">لا توجد صورة</div>
+                          )}
+                          {showTag && (
+                            <span className={`ba-tag ${slotIndex === 0 ? "ba-tag-right" : "ba-tag-left"}`}>
+                              {phase === "before" ? "قبل" : "بعد"}
+                            </span>
+                          )}
+                          {slot.caption && <figcaption className="p4-sub">{slot.caption}</figcaption>}
+                        </figure>
+                      );
+                    })}
                   </div>
-                  {issue.issue_type === "single" && items[0] && (
-                    <div className="p4-sub">{subItemCaption(items[0], "بند فرعي غير محدد")}</div>
-                  )}
-                  <div className="ba-grid">
-                    <div className="ba-label ba-before">قبل</div>
-                    {columns.map((col) => (
-                      <figure className="ba-cell" key={`b-${col.key}`}>
-                        {col.before ? (
-                          <img src={col.before} alt="قبل" crossOrigin="anonymous" />
-                        ) : (
-                          <div className="ba-empty">لا توجد صورة</div>
-                        )}
-                      </figure>
-                    ))}
-                    <div className="ba-label ba-after">بعد</div>
-                    {columns.map((col) => (
-                      <figure className="ba-cell" key={`a-${col.key}`}>
-                        {col.after ? (
-                          <img src={col.after} alt="بعد" crossOrigin="anonymous" />
-                        ) : (
-                          <div className="ba-empty">لا توجد صورة</div>
-                        )}
-                        {col.caption && <figcaption className="ba-cap">{col.caption}</figcaption>}
-                      </figure>
-                    ))}
-                  </div>
+                  {pageCaption && <div className="p4-sub">{pageCaption}</div>}
                 </div>
                 <Footer />
               </section>
+            );
+
+            return (
+              <React.Fragment key={`issue-${issueIndex}`}>
+                {renderPhase("before")}
+                {renderPhase("after")}
+              </React.Fragment>
             );
           }
 

@@ -416,12 +416,18 @@ const appendProgrammaticTables = async (
     hideCostDetails || hideOperationalExpense
       ? itemRows
       : [...itemRows, operationalRow];
-  const costTableBaseTitle = hideCostDetails ? "جدول الكميات" : "جدول التكلفة";
+  // التقرير الختامي مثل نموذجهم اليدوي: جدول «بنود الصيانة والتكاليف» بدون جدول مواصفات
+  const isFinalReport = report.report_kind === "final";
+  const costTableBaseTitle = isFinalReport
+    ? "بنود الصيانة والتكاليف"
+    : hideCostDetails
+      ? "جدول الكميات"
+      : "جدول التكلفة";
   const costPages = chunkRowsByWeight(visibleCostRows, COST_ROWS_PER_PAGE);
   if (costPages.length === 0) {
     costPages.push([]);
   }
-  const specPages = chunkRowsByWeight(specRows, SPEC_ROWS_PER_PAGE);
+  const specPages = isFinalReport ? [] : chunkRowsByWeight(specRows, SPEC_ROWS_PER_PAGE);
 
   const baseStyles = {
     font: PDF_ARABIC_FONT_NAME,
@@ -568,6 +574,19 @@ const appendProgrammaticTables = async (
         : [["التكلفة الإجمالية بالريال", "التكلفة الفردية بالريال", "الوحدة", "العدد", "البند", "م"]],
       body: costBody,
     });
+
+    if (isFinalReport && pageIndex === costPages.length - 1) {
+      const lastTable = (pdf as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable;
+      const noteY = Math.min((lastTable?.finalY || 600) + 26, PAGE_HEIGHT - 130);
+      pdf.setTextColor(90, 90, 90);
+      pdf.setFontSize(13);
+      pdf.text(
+        formatPdfText("* الأسعار قد تتغير في حال تأخر التعميد أكثر من 30 يوماً"),
+        CONTENT_RIGHT,
+        noteY,
+        { align: "right" }
+      );
+    }
   });
 
   specPages.forEach((rows, pageIndex) => {
