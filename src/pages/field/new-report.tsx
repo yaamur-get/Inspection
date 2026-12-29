@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { isAtHeadquarters, isFieldTechnician, NOT_AT_MOSQUE_MESSAGE } from "@/lib/siteLocation";
 import { useRouter } from "next/router";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -244,6 +245,12 @@ export default function NewReport() {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           const { latitude, longitude } = position.coords;
+          // الفني لازم يكون عند المسجد، مو في مقر الجمعية
+          if (isFieldTechnician(user?.role) && isAtHeadquarters({ lat: latitude, lng: longitude })) {
+            alert(NOT_AT_MOSQUE_MESSAGE);
+            setIsLoadingLocation(false);
+            return;
+          }
           const googleMapsLink = `https://www.google.com/maps?q=${latitude},${longitude}`;
           setMosqueForm(prev => ({ 
             ...prev, 
@@ -258,7 +265,8 @@ export default function NewReport() {
           console.error("Geolocation error:", error);
           alert("تعذر الحصول على الموقع. الرجاء التأكد من تفعيل خدمات الموقع.");
           setIsLoadingLocation(false);
-        }
+        },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
       );
     } else {
       alert("المتصفح لا يدعم خدمات الموقع");
@@ -506,6 +514,11 @@ export default function NewReport() {
     }
     if (!mosqueForm.main_photo_url) {
       alert("الرجاء رفع صورة المسجد الرئيسية");
+      return;
+    }
+    // الفني: الموقع لازم يكون من زر «تحديد موقعي» وهو عند المسجد
+    if (isFieldTechnician(user?.role) && (!mosqueForm.latitude || !mosqueForm.longitude)) {
+      alert("حدد موقع المسجد من زر «تحديد موقعي» وأنت عند المسجد");
       return;
     }
     setStep(2);
@@ -950,6 +963,7 @@ export default function NewReport() {
                       placeholder="https://www.google.com/maps?q=..." 
                       value={mosqueForm.location_link} 
                       onChange={(e) => setMosqueForm({ ...mosqueForm, location_link: e.target.value })} 
+                      readOnly={isFieldTechnician(user?.role)}
                       required 
                       className="h-12 text-base rounded-xl flex-1"
                     />

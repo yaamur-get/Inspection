@@ -25,6 +25,7 @@ import {
   subItemCaption,
 } from "@/lib/reportTables";
 import { generatePdfFromHtml } from "@/lib/html2pdfGenerator";
+import { checkAtMosque, isFieldTechnician } from "@/lib/siteLocation";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -615,6 +616,14 @@ export default function EditReport() {
     const listKey = phase === "after" ? "issue_after_photos" : "issue_during_photos";
     setUploadingAfterKey(key);
     try {
+      // الفني لازم يكون عند المسجد وهو يرفع صور التنفيذ
+      if (isFieldTechnician(user?.role) && report) {
+        const rejection = await checkAtMosque(report.mosques);
+        if (rejection) {
+          toast({ title: "تم الرفض", description: rejection, variant: "destructive" });
+          return;
+        }
+      }
       const url = await uploadPhoto(file);
       await reportService.setAfterPhoto(issueId, photoOrder, url, phase);
       setReport((prev) => {
