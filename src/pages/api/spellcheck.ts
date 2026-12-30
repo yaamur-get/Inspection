@@ -62,6 +62,12 @@ async function vocab(): Promise<Vocab> {
   ["مصلى", "صيانة", "إنارة", "دورة", "دورات", "المياه", "تسريب", "تهالك", "استبدال", "توريد", "تركيب", "الرجال", "النساء", "سجاد", "فرش", "مكيفات", "دهان", "جدران", "أسقف", "عازل", "خزان", "سخان", "مضخة", "كهرباء", "تمديدات", "واجهة", "مئذنة", "منبر", "محراب", "ساحة", "خارجية", "داخلية", "ضعيفة", "تالفة", "مكسورة", "متهالكة", "قديمة", "جديدة", "تسرب", "تسريب", "الرطوبة", "رطوبة", "تشققات", "صدأ", "انسداد", "تهريب", "أعطال", "عطل"].forEach(
     (w) => { map.set(norm(w), w); freq.set(norm(w), (freq.get(norm(w)) || 0) + 5); }
   );
+  // عبارات شائعة في تقارير الصيانة (تعطي سياق للتصحيح)
+  [
+    "توريد وتركيب", "توريد وتركيب مغاسل", "توريد وتركيب خلاطات", "توريد سجاد جديد", "تسريب المياه", "تسرب المياه",
+    "دورات المياه", "صيانة دورات المياه", "مصلى الرجال", "مصلى النساء", "دهان الجدران", "دهان الأسقف",
+    "بسبب الرطوبة", "بسبب التسريب", "بسبب تهالك القديم", "استبدال الخلاطات", "صيانة الإنارة", "صيانة المكيفات",
+  ].forEach(add);
   vocabCache = { at: Date.now(), map, freq, pairs };
   return vocabCache;
 }
@@ -71,17 +77,19 @@ async function vocab(): Promise<Vocab> {
 function nearest(word: string, v: Vocab, prev = "", next = ""): string | null {
   const k = norm(word);
   if (k.length < 4) return null;
-  let best: string | null = null, bestS = 0, bestCtx = 0, ties = 0, count = 0;
+  const cands: { orig: string; ctx: number; f: number }[] = [];
   v.map.forEach((orig, key) => {
     if (distance(k, key) !== 1) return;
-    count++;
     const ctx = (prev ? v.pairs.get(prev + " " + key) || 0 : 0) + (next ? v.pairs.get(key + " " + next) || 0 : 0);
-    const score = ctx * 1000 + (v.freq.get(key) || 1);
-    if (score > bestS) { best = orig; bestS = score; bestCtx = ctx; ties = 0; } else if (score === bestS) ties++;
+    cands.push({ orig, ctx, f: v.freq.get(key) || 1 });
   });
-  // أكثر من احتمال وما فيه سياق يرجّح واحد ← ما نغيّر (أحسن من تصحيح غلط)
-  if (count > 1 && bestCtx === 0) return null;
-  return ties === 0 ? best : null;
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.ctx - a.ctx || b.f - a.f);
+  const [a, b] = cands;
+  if (!b) return a.orig;                                   // احتمال واحد
+  if (a.ctx > b.ctx) return a.orig;                         // السياق يرجّح
+  if (a.ctx === 0 && a.f >= 3 * b.f) return a.orig;         // كلمة أشهر بكثير
+  return null;                                              // غير واضح ← ما نغيّر
 }
 
 /** يصحح الكلمة من قاموس البرنامج:
