@@ -53,6 +53,7 @@ export type IssueItem = Database["public"]["Tables"]["issue_items"]["Row"] & {
   custom_label?: string | null;
   /** كتابة حرة بدل اختيار القائمة */
   custom_sub_name?: string | null;
+  custom_unit?: string | null;
   custom_cause?: string | null;
   custom_spec?: string | null;
 };

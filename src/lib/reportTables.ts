@@ -171,7 +171,7 @@ export const buildReportTableRows = (
           item.custom_sub_name?.trim() || (item.sub_items?.name_table ?? item.sub_items?.name_ar ?? "غير محدد"),
         inclusions: inclusionNames(item, true),
         qty: quantity,
-        unit: item.sub_items?.unit_ar || "غير محدد",
+        unit: item.custom_unit?.trim() || item.sub_items?.unit_ar || "غير محدد",
         unitPrice,
         total: itemTotal,
       });

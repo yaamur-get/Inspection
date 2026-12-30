@@ -12,7 +12,6 @@ import { reportService } from "@/services/reportService";
 import { mosqueService } from "@/services/mosqueService";
 import { itemService } from "@/services/itemService";
 import { issueService, type IssueItemInput } from "@/services/issueService";
-import { InclusionsPicker } from "@/components/report/InclusionsPicker";
 import { supabase } from "@/integrations/supabase/client";
 import { ReportTemplate } from "@/components/pdf/ReportTemplate";
 import {
@@ -26,7 +25,8 @@ import {
 } from "@/lib/reportTables";
 import { generatePdfFromHtml } from "@/lib/html2pdfGenerator";
 import { MeasureButton } from "@/components/MeasureButton";
-import { SpellInput, CustomTextToggle } from "@/components/SpellInput";
+import { SpellInput } from "@/components/SpellInput";
+import { WriteOrSelect, isRegularSubItem } from "@/components/WriteOrSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -53,6 +53,7 @@ interface IssueFormData {
     /** صياغة الفني للبند في التقرير (اختيارية) */
     custom_label?: string;
     custom_sub_name?: string;
+    custom_unit?: string;
     custom_cause?: string;
     custom_spec?: string;
   };
@@ -67,6 +68,7 @@ interface IssueFormData {
       inclusion_sub_item_ids: string[];
       custom_label?: string;
       custom_sub_name?: string;
+      custom_unit?: string;
       custom_cause?: string;
       custom_spec?: string;
     }[];
@@ -1050,6 +1052,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
         inclusion_sub_item_ids: getInclusionIds(item),
         custom_label: item?.custom_label || "",
         custom_sub_name: item?.custom_sub_name || "",
+        custom_unit: item?.custom_unit || "",
         custom_cause: item?.custom_cause || "",
         custom_spec: item?.custom_spec || "",
       };
@@ -1067,6 +1070,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
           inclusion_sub_item_ids: getInclusionIds(items[idx]),
           custom_label: items[idx]?.custom_label || "",
           custom_sub_name: items[idx]?.custom_sub_name || "",
+          custom_unit: items[idx]?.custom_unit || "",
           custom_cause: items[idx]?.custom_cause || "",
           custom_spec: items[idx]?.custom_spec || "",
         })),
@@ -1088,6 +1092,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
     inclusion_sub_item_ids: currentIssue.case1Data.inclusion_sub_item_ids,
     custom_label: currentIssue.case1Data.custom_label || null,
     custom_sub_name: currentIssue.case1Data.custom_sub_name || null,
+    custom_unit: currentIssue.case1Data.custom_unit || null,
     custom_cause: currentIssue.case1Data.custom_cause || null,
     custom_spec: currentIssue.case1Data.custom_spec || null,
   });
@@ -1102,6 +1107,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
       inclusion_sub_item_ids: item.inclusion_sub_item_ids,
       custom_label: item.custom_label || null,
       custom_sub_name: item.custom_sub_name || null,
+      custom_unit: item.custom_unit || null,
       custom_cause: item.custom_cause || null,
       custom_spec: item.custom_spec || null,
     }));
@@ -2185,6 +2191,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
         <>
           <div className="space-y-2">
             <Label className="text-base font-semibold">البند الفرعي *</Label>
+        <WriteOrSelect value={currentIssue.case1Data.custom_sub_name || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_sub_name: v } })} enabled={!!currentIssue.main_item_id} placeholder="اكتب اسم البند بطريقتك" onEnterWrite={() => { const ph = availableSubItems.find((s) => !isRegularSubItem(s)); if (!ph) { alert("خيار الكتابة لهذا البند غير جاهز، اختر من القائمة"); return; } setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, sub_item_id: ph.id, cause_id: "__none__", spec_id: "__none__" } }) }} onExitWrite={() => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, sub_item_id: "", custom_unit: "" } })} extra={<Input value={currentIssue.case1Data.custom_unit || ""} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_unit: e.target.value } })} placeholder="الوحدة (مثل: م² أو عدد أو متر طولي)" className="h-10 rounded-lg text-sm" />}>
         <Select
           value={currentIssue.case1Data.sub_item_id}
           onValueChange={(value) => {
@@ -2208,29 +2215,16 @@ const uploadPhoto = async (file: File): Promise<string> => {
                 <SelectValue placeholder="اختر البند الفرعي" />
               </SelectTrigger>
               <SelectContent>
-                {availableSubItems.map((item) => (
+                {availableSubItems.filter(isRegularSubItem).map((item) => (
                   <SelectItem key={item.id} value={item.id}>
                             {item.name_ar} ({item.unit_ar} - {item.unit_price} ريال)
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+        </WriteOrSelect>
           </div>
 
-          <InclusionsPicker
-            options={availableSubItems}
-            parentSubItemId={currentIssue.case1Data.sub_item_id}
-            value={currentIssue.case1Data.inclusion_sub_item_ids}
-            onChange={(inclusionIds) =>
-              setCurrentIssue({
-                ...currentIssue,
-                case1Data: {
-                  ...currentIssue.case1Data,
-                  inclusion_sub_item_ids: inclusionIds,
-                },
-              })
-            }
-          />
 
           <div className="space-y-1">
             <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
@@ -2240,15 +2234,11 @@ const uploadPhoto = async (file: File): Promise<string> => {
               placeholder={"مثال: توريد وتركيب فرش جديد لمصلى الرجال بسبب تهالك القديم"}
             />
             <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
-              <CustomTextToggle label="اسم البند بطريقتك" value={currentIssue.case1Data.custom_sub_name || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_sub_name: v } })} placeholder="اختر أقرب بند فوق (للوحدة والسعر) واكتب اسمه هنا" />
-              <CustomTextToggle label="المسبب بطريقتك" value={currentIssue.case1Data.custom_cause || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_cause: v } })} placeholder="مثال: بسبب تسرب المياه من السقف" />
-              <CustomTextToggle label="المواصفة بطريقتك" value={currentIssue.case1Data.custom_spec || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_spec: v } })} placeholder="مثال: دهان جوتن مقاوم للرطوبة" />
-            </div>
           </div>
 
           <div className="space-y-2">
             <Label className="text-base font-semibold">المسبب *</Label>
+            <WriteOrSelect value={currentIssue.case1Data.custom_cause || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_cause: v } })} enabled={!!currentIssue.case1Data.sub_item_id} placeholder="اكتب المسبب بطريقتك">
             <Select
               value={currentIssue.case1Data.cause_id}
               onValueChange={(value) =>
@@ -2274,10 +2264,12 @@ const uploadPhoto = async (file: File): Promise<string> => {
                 )}
               </SelectContent>
             </Select>
+            </WriteOrSelect>
           </div>
 
           <div className="space-y-2">
             <Label className="text-base font-semibold">المواصفات *</Label>
+            <WriteOrSelect value={currentIssue.case1Data.custom_spec || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_spec: v } })} enabled={!!currentIssue.case1Data.sub_item_id} placeholder="اكتب المواصفة بطريقتك">
             <Select
               value={currentIssue.case1Data.spec_id}
               onValueChange={(value) =>
@@ -2303,6 +2295,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                 )}
               </SelectContent>
             </Select>
+            </WriteOrSelect>
           </div>
 
           <div className="space-y-2">
@@ -2391,6 +2384,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                   البند {itemIndex + 1}
                 </h4>
 
+                <WriteOrSelect value={item.custom_sub_name || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_sub_name: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} enabled={!!currentIssue.main_item_id} placeholder="اكتب اسم البند بطريقتك" onEnterWrite={() => { const ph = availableSubItems.find((s) => !isRegularSubItem(s)); if (!ph) { alert("خيار الكتابة لهذا البند غير جاهز، اختر من القائمة"); return; } { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], sub_item_id: ph.id, cause_id: "__none__", spec_id: "__none__" }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); } }} onExitWrite={() => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], sub_item_id: "", custom_unit: "" }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} extra={<Input value={item.custom_unit || ""} onChange={(e: React.ChangeEvent<HTMLInputElement>) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_unit: e.target.value }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="الوحدة (مثل: م² أو عدد أو متر طولي)" className="h-10 rounded-lg text-sm" />}>
                 <Select
                   value={item.sub_item_id}
                   onValueChange={(value) => {
@@ -2413,28 +2407,15 @@ const uploadPhoto = async (file: File): Promise<string> => {
                     <SelectValue placeholder="اختر البند الفرعي" />
                   </SelectTrigger>
                   <SelectContent>
-                    {availableSubItems.map((subItem) => (
+                    {availableSubItems.filter(isRegularSubItem).map((subItem) => (
                       <SelectItem key={subItem.id} value={subItem.id}>
                         {subItem.name_ar} ({subItem.unit_ar} - {subItem.unit_price} ريال)
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                </WriteOrSelect>
 
-                <InclusionsPicker
-                  compact
-                  options={availableSubItems}
-                  parentSubItemId={item.sub_item_id}
-                  value={item.inclusion_sub_item_ids}
-                  onChange={(inclusionIds) => {
-                    const newItems = [...currentIssue.case2Data.items];
-                    newItems[itemIndex].inclusion_sub_item_ids = inclusionIds;
-                    setCurrentIssue({
-                      ...currentIssue,
-                      case2Data: { items: newItems },
-                    });
-                  }}
-                />
 
           <div className="space-y-1">
             <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
@@ -2444,13 +2425,9 @@ const uploadPhoto = async (file: File): Promise<string> => {
               placeholder={"اكتب الصياغة اللي تبيها تطلع تحت الصورة"}
             />
             <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
-              <CustomTextToggle label="اسم البند بطريقتك" value={item.custom_sub_name || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_sub_name: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="اختر أقرب بند فوق (للوحدة والسعر) واكتب اسمه هنا" />
-              <CustomTextToggle label="المسبب بطريقتك" value={item.custom_cause || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_cause: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="مثال: بسبب تسرب المياه من السقف" />
-              <CustomTextToggle label="المواصفة بطريقتك" value={item.custom_spec || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_spec: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="مثال: دهان جوتن مقاوم للرطوبة" />
-            </div>
           </div>
 
+                <WriteOrSelect value={item.custom_cause || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_cause: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} enabled={!!item.sub_item_id} placeholder="اكتب المسبب بطريقتك">
                 <Select
                   value={item.cause_id}
                   onValueChange={(value) => {
@@ -2484,7 +2461,9 @@ const uploadPhoto = async (file: File): Promise<string> => {
                     )}
                   </SelectContent>
                 </Select>
+                </WriteOrSelect>
 
+                <WriteOrSelect value={item.custom_spec || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_spec: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} enabled={!!item.sub_item_id} placeholder="اكتب المواصفة بطريقتك">
                 <Select
                   value={item.spec_id}
                   onValueChange={(value) => {
@@ -2518,6 +2497,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                     )}
                   </SelectContent>
                 </Select>
+                </WriteOrSelect>
 
                 <div className="flex gap-2">
                 <Input
