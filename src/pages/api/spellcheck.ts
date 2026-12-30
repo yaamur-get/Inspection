@@ -7,7 +7,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { supabase } from "@/integrations/supabase/client";
 
-type LTMatch = { offset: number; length: number; replacements: { value: string }[] };
+type LTMatch = { offset: number; length: number; replacements: { value: string }[]; rule?: { issueType?: string } };
 
 const DIACRITICS = /[\u064B-\u0652\u0670\u0640]/g;
 const norm = (w: string) =>
@@ -59,7 +59,7 @@ async function vocab(): Promise<Vocab> {
     })
   );
   // كلمات شائعة في تقارير الصيانة
-  ["مصلى", "صيانة", "إنارة", "دورة", "دورات", "المياه", "تسريب", "تهالك", "استبدال", "توريد", "تركيب", "الرجال", "النساء", "سجاد", "فرش", "مكيفات", "دهان", "جدران", "أسقف", "عازل", "خزان", "سخان", "مضخة", "كهرباء", "تمديدات", "واجهة", "مئذنة", "منبر", "محراب", "ساحة", "خارجية", "داخلية", "ضعيفة", "تالفة", "مكسورة", "متهالكة", "قديمة", "جديدة"].forEach(
+  ["مصلى", "صيانة", "إنارة", "دورة", "دورات", "المياه", "تسريب", "تهالك", "استبدال", "توريد", "تركيب", "الرجال", "النساء", "سجاد", "فرش", "مكيفات", "دهان", "جدران", "أسقف", "عازل", "خزان", "سخان", "مضخة", "كهرباء", "تمديدات", "واجهة", "مئذنة", "منبر", "محراب", "ساحة", "خارجية", "داخلية", "ضعيفة", "تالفة", "مكسورة", "متهالكة", "قديمة", "جديدة", "تسرب", "تسريب", "الرطوبة", "رطوبة", "تشققات", "صدأ", "انسداد", "تهريب", "أعطال", "عطل"].forEach(
     (w) => { map.set(norm(w), w); freq.set(norm(w), (freq.get(norm(w)) || 0) + 5); }
   );
   vocabCache = { at: Date.now(), map, freq, pairs };
@@ -71,13 +71,16 @@ async function vocab(): Promise<Vocab> {
 function nearest(word: string, v: Vocab, prev = "", next = ""): string | null {
   const k = norm(word);
   if (k.length < 4) return null;
-  let best: string | null = null, bestS = 0, ties = 0;
+  let best: string | null = null, bestS = 0, bestCtx = 0, ties = 0, count = 0;
   v.map.forEach((orig, key) => {
     if (distance(k, key) !== 1) return;
+    count++;
     const ctx = (prev ? v.pairs.get(prev + " " + key) || 0 : 0) + (next ? v.pairs.get(key + " " + next) || 0 : 0);
     const score = ctx * 1000 + (v.freq.get(key) || 1);
-    if (score > bestS) { best = orig; bestS = score; ties = 0; } else if (score === bestS) ties++;
+    if (score > bestS) { best = orig; bestS = score; bestCtx = ctx; ties = 0; } else if (score === bestS) ties++;
   });
+  // أكثر من احتمال وما فيه سياق يرجّح واحد ← ما نغيّر (أحسن من تصحيح غلط)
+  if (count > 1 && bestCtx === 0) return null;
   return ties === 0 ? best : null;
 }
 
@@ -136,7 +139,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (r.ok) {
       const data = (await r.json()) as { matches?: LTMatch[] };
       const matches = (data.matches || [])
-        .filter((m) => m.replacements && m.replacements.length > 0)
+        // الأخطاء الإملائية بس (مو اقتراحات القواعد/الأسلوب)
+        .filter((m) => m.replacements && m.replacements.length > 0 && m.rule?.issueType === "misspelling")
         .sort((a, b) => b.offset - a.offset);
       let lastStart = Infinity;
       for (const m of matches) {
