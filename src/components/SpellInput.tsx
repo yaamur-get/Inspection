@@ -1,10 +1,13 @@
 /**
- * خانة كتابة حرة مع تصحيح إملائي مجاني:
- * - تصحيح لوحة المفاتيح (الآيفون/المتصفح) مفعّل.
- * - يشيك تلقائياً لما يطلع الفني من الخانة، أو بزر «✨ صحّح»، ويعرض التصحيح قبل اعتماده.
+ * خانة كتابة حرة مع مساعد ذكاء اصطناعي (Gemini المجاني عبر وظيفة ai-write في Supabase):
+ * - ✨ حسّن الصياغة: جملة رسمية للتقرير
+ * - 💡 اقتراحات: 3 صياغات يختار منها
+ * - ✂️ لخّص: سطر واحد مختصر
+ * ما يتغير النص إلا إذا ضغط الفني على الاقتراح.
  */
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { Input } from "@/components/ui/input";
+import { supabase } from "@/integrations/supabase/client";
 
 interface Props {
   value: string;
@@ -13,34 +16,39 @@ interface Props {
   className?: string;
 }
 
-export function SpellInput({ value, onChange, placeholder, className }: Props) {
-  const [checking, setChecking] = useState(false);
-  const [suggestion, setSuggestion] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const lastChecked = useRef("");
+type Mode = "improve" | "suggest" | "summarize";
+const MODES: { mode: Mode; label: string }[] = [
+  { mode: "improve", label: "✨ حسّن الصياغة" },
+  { mode: "suggest", label: "💡 اقتراحات" },
+  { mode: "summarize", label: "✂️ لخّص" },
+];
 
-  const check = async (auto = false) => {
+export function SpellInput({ value, onChange, placeholder, className }: Props) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<Mode | null>(null);
+  const [results, setResults] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+
+  const run = async (mode: Mode) => {
     const text = value.trim();
-    if (!text) return;
-    if (auto && (text === lastChecked.current || text.length < 4)) return;
-    lastChecked.current = text;
-    setChecking(true);
-    setNote("");
-    setSuggestion(null);
+    if (!text) { setNote("اكتب شي أول"); return; }
+    setBusy(mode); setNote(""); setResults([]);
     try {
-      const res = await fetch("/api/spellcheck", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+      const { data, error } = await supabase.functions.invoke("ai-write", {
+        body: { mode, text, field: placeholder || "" },
       });
-      const data = (await res.json()) as { corrected?: string; error?: string };
-      if (!res.ok || !data.corrected) throw new Error(data.error || "تعذر التصحيح");
-      if (data.corrected === text) setNote(auto ? "" : "✓ ما فيه أخطاء واضحة");
-      else setSuggestion(data.corrected);
-    } catch {
-      if (!auto) setNote("تعذر التصحيح الحين، جرّب بعد شوي");
+      if (error) {
+        let msg = "تعذر الاتصال بالذكاء، جرّب بعد شوي";
+        try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* */ }
+        throw new Error(msg);
+      }
+      const list = ((data as { results?: string[] })?.results || []).filter((r) => r && r !== text);
+      if (!list.length) setNote("✓ النص مناسب كذا");
+      else setResults(list);
+    } catch (e) {
+      setNote((e as Error).message);
     } finally {
-      setChecking(false);
+      setBusy(null);
     }
   };
 
@@ -49,12 +57,7 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
       <div className="flex gap-2">
         <Input
           value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setSuggestion(null);
-            setNote("");
-          }}
-          onBlur={() => check(true)}
+          onChange={(e) => { onChange(e.target.value); setResults([]); setNote(""); }}
           placeholder={placeholder}
           className={className || "rounded-xl"}
           spellCheck
@@ -65,35 +68,45 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
         />
         <button
           type="button"
-          onClick={() => check(false)}
-          disabled={checking || !value.trim()}
-          className="shrink-0 rounded-lg border px-3 text-sm disabled:opacity-40"
-          title="تصحيح إملائي"
+          onClick={() => setOpen((o) => !o)}
+          disabled={!value.trim()}
+          className={`shrink-0 rounded-lg border px-3 text-sm disabled:opacity-40 ${open ? "border-violet-400 bg-violet-50 text-violet-800" : ""}`}
+          title="مساعد الذكاء الاصطناعي"
         >
-          {checking ? "…" : "✨ صحّح"}
+          ✨ ذكاء
         </button>
       </div>
-      {suggestion && (
-        <div className="rounded-lg bg-emerald-50 p-2 text-sm">
-          <div className="text-xs text-emerald-800">التصحيح المقترح:</div>
-          <div className="font-semibold text-emerald-900">{suggestion}</div>
-          <div className="mt-1 flex gap-2">
+      {open && value.trim() && (
+        <div className="flex flex-wrap gap-1.5">
+          {MODES.map((m) => (
             <button
+              key={m.mode}
               type="button"
-              onClick={() => {
-                onChange(suggestion);
-                lastChecked.current = suggestion;
-                setSuggestion(null);
-                setNote("✓ تم التصحيح");
-              }}
-              className="rounded-md bg-emerald-700 px-3 py-1 text-xs text-white"
+              onClick={() => run(m.mode)}
+              disabled={!!busy}
+              className="rounded-full border border-violet-200 bg-white px-3 py-1 text-xs text-violet-800 disabled:opacity-50"
             >
-              اعتماد التصحيح
+              {busy === m.mode ? "… جاري" : m.label}
             </button>
-            <button type="button" onClick={() => setSuggestion(null)} className="rounded-md border px-3 py-1 text-xs">
-              تجاهل
+          ))}
+        </div>
+      )}
+      {results.length > 0 && (
+        <div className="space-y-1 rounded-lg bg-violet-50 p-2 text-sm">
+          <div className="text-xs text-violet-800">اضغط على الصياغة اللي تبيها:</div>
+          {results.map((r, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => { onChange(r); setResults([]); setOpen(false); setNote("✓ تم الاعتماد"); }}
+              className="block w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 text-right font-medium text-violet-950 hover:bg-violet-100"
+            >
+              {r}
             </button>
-          </div>
+          ))}
+          <button type="button" onClick={() => setResults([])} className="text-xs text-gray-500 underline">
+            تجاهل
+          </button>
         </div>
       )}
       {note && <div className="text-xs text-gray-500">{note}</div>}
