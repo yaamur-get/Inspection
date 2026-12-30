@@ -10,7 +10,7 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const MODELS = ["gemini-4-hydrogen", "gemini-flash-latest", "gemini-2.5-flash"];
+const MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-4-hydrogen"];
 
 const BASE = `أنت مساعد لفنيي صيانة المساجد في جمعية يعمر بالسعودية.
 الفني يكتب بند صيانة في تقرير معاينة رسمي. اكتب بالعربية الفصحى المختصرة المستخدمة في تقارير الصيانة
