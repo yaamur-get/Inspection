@@ -10,6 +10,7 @@ type ReportInsert = Database["public"]["Tables"]["reports"]["Insert"] & {
 type ReportUpdate = Database["public"]["Tables"]["reports"]["Update"] & {
   map_photo_url?: string | null;
   stamp_url?: string | null;
+  completed_at?: string | null;
   rq_number?: string | null;
   report_type?: "general" | "linked";
 };
@@ -370,6 +371,79 @@ export const reportService = {
       .eq("issue_id", issueId)
       .eq("phase" as never, phase)
       .eq("photo_order", photoOrder);
+    if (error) throw error;
+  },
+
+  /**
+   * يسجّل تعديل على التقرير. إذا كان مكتمل يرجع «جاري العمل»
+   * لين يُعاد اكتماله، وقتها تنرسل التعديلات للمدير.
+   */
+  async logChange(
+    report: { id: string; status?: string | null; completed_at?: string | null },
+    description: string,
+    user: { id: string; label: string } | null
+  ): Promise<{ reopened: boolean; completedAt: string | null }> {
+    let reopened = false;
+    let completedAt = report.completed_at ?? null;
+    if (report.status === "completed") {
+      // تقارير قديمة اكتملت قبل السجل: نعتبر وقت الاكتمال الحين
+      completedAt = completedAt || new Date(Date.now() - 1000).toISOString();
+      const { error } = await supabase
+        .from("reports")
+        .update({ status: "draft", completed_at: completedAt } as never)
+        .eq("id", report.id);
+      if (error) throw error;
+      reopened = true;
+    }
+    const { error: logError } = await supabase.from("report_changes" as never).insert([{
+      report_id: report.id,
+      user_id: user?.id ?? null,
+      user_label: user?.label ?? null,
+      description,
+    }] as never);
+    if (logError) console.error("Change log insert failed:", logError);
+    return { reopened, completedAt };
+  },
+
+  /** التعديلات بعد آخر اكتمال */
+  async getChangesSince(reportId: string, sinceIso: string) {
+    const { data, error } = await supabase
+      .from("report_changes" as never)
+      .select("description, user_label, created_at")
+      .eq("report_id", reportId)
+      .gt("created_at", sinceIso)
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.error("Fetch changes failed:", error);
+      return [] as Array<{ description: string; user_label: string | null; created_at: string }>;
+    }
+    return (data || []) as Array<{ description: string; user_label: string | null; created_at: string }>;
+  },
+
+  async listStamps() {
+    const { data, error } = await supabase
+      .from("stamps" as never)
+      .select("id, name, url")
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.error("List stamps failed:", error);
+      return [] as Array<{ id: string; name: string; url: string }>;
+    }
+    return (data || []) as Array<{ id: string; name: string; url: string }>;
+  },
+
+  async addStamp(name: string, url: string, userId: string | null) {
+    const { data, error } = await supabase
+      .from("stamps" as never)
+      .insert([{ name, url, created_by: userId }] as never)
+      .select("id, name, url")
+      .single();
+    if (error) throw error;
+    return data as unknown as { id: string; name: string; url: string };
+  },
+
+  async deleteStamp(id: string) {
+    const { error } = await supabase.from("stamps" as never).delete().eq("id", id);
     if (error) throw error;
   },
 

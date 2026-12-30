@@ -985,7 +985,6 @@ export default function NewReport() {
                     <Input 
                       type="file" 
                       accept={ACCEPTED_IMAGE_INPUT}
-                      capture={isFieldTechnician(user?.role) ? "environment" : undefined}
                       onChange={handleMosquePhotoUpload}
                       className="h-12 text-base rounded-xl"
                     />
@@ -1320,7 +1319,6 @@ export default function NewReport() {
                           <Input 
                             type="file" 
                             accept={ACCEPTED_IMAGE_INPUT}
-                            capture={isFieldTechnician(user?.role) ? "environment" : undefined}
                             onChange={(e) => handleCase1PhotoUpload(e, index)}
                             className="text-sm rounded-xl"
                           />
@@ -1509,7 +1507,6 @@ export default function NewReport() {
                           <Input 
                             type="file" 
                             accept={ACCEPTED_IMAGE_INPUT}
-                            capture={isFieldTechnician(user?.role) ? "environment" : undefined}
                             onChange={(e) => handleCase2PhotoUpload(e, itemIndex)}
                             className="text-sm rounded-lg"
                           />

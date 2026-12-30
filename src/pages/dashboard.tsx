@@ -4,7 +4,7 @@ import { useRouter } from "next/router";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Building2, FileText, Plus, Search, MapPin, Calendar, User, LogOut, CheckCircle2, Hammer, ClipboardCheck, Sparkles, Pencil } from "lucide-react";
+import { Building2, FileText, Plus, Search, MapPin, Calendar, User, LogOut, CheckCircle2, Hammer, ClipboardCheck, Pencil } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import Link from "next/link";
 import { reportService } from "@/services/reportService";
@@ -26,25 +26,11 @@ const greetingFor = (date: Date) => {
   const hour = Number(
     new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "Asia/Riyadh" }).format(date)
   );
-  if (hour >= 4 && hour < 12) return { text: "صباح الخير", emoji: "☀️", tone: "morning" as const };
-  if (hour >= 12 && hour < 18) return { text: "مساء الخير", emoji: "🌤️", tone: "afternoon" as const };
-  return { text: "مساء الخير", emoji: "🌙", tone: "night" as const };
+  return hour >= 4 && hour < 12 ? "صباح الخير" : "مساء الخير";
 };
 
-const DAILY_LINES = [
-  "الله يجعل كل خطوة لبيوت الله في ميزان حسناتك",
-  "كل تقرير يكتب بداية عمار مسجد",
-  "بيوت الله تستاهل أدق التفاصيل",
-  "عساك على القوة، وننتظر تقاريرك اليوم",
-  "شغلك اليوم أجر يدوم بإذن الله",
-  "مسجد مصان يعني مصلين مرتاحين",
-  "خلنا نخلص اللي بدأناه بإتقان",
-];
+const HERO_IMAGES = ["/dashboard/hero-1.jpg", "/dashboard/hero-2.jpg"];
 
-const monthLabel = (ym: string) => {
-  const [y, m] = ym.split("-").map(Number);
-  return new Date(y, m - 1, 15).toLocaleDateString("ar-SA-u-ca-gregory", { month: "long", year: "numeric" });
-};
 
 interface DashboardStats {
   totalMosques: number;
@@ -65,9 +51,8 @@ export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
-  const [techFilter, setTechFilter] = useState("all");
-  const [monthFilter, setMonthFilter] = useState("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name">("newest");
+  const [slide, setSlide] = useState(0);
   const [profiles, setProfiles] = useState<Record<string, string>>({});
   const [myName, setMyName] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
@@ -118,6 +103,7 @@ export default function Dashboard() {
     if (!user) return;
     setNow(new Date());
     const timer = setInterval(() => setNow(new Date()), 60000);
+    const slider = setInterval(() => setSlide((i) => (i + 1) % HERO_IMAGES.length), 6000);
     supabase
       .from("profiles")
       .select("id, full_name, email")
@@ -130,7 +116,10 @@ export default function Dashboard() {
         });
         setProfiles(map);
       });
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearInterval(slider);
+    };
   }, [user]);
 
   const saveMyName = async () => {
@@ -145,18 +134,6 @@ export default function Dashboard() {
     setProfiles((prev) => ({ ...prev, [user.id]: name }));
     setEditingName(false);
   };
-
-  const monthOptions = useMemo(() => {
-    const set = new Set<string>();
-    reports.forEach((r) => r.created_at && set.add(r.created_at.slice(0, 7)));
-    return Array.from(set).sort().reverse();
-  }, [reports]);
-
-  const techOptions = useMemo(() => {
-    const set = new Set<string>();
-    reports.forEach((r) => r.technician_id && set.add(r.technician_id));
-    return Array.from(set);
-  }, [reports]);
 
   const counts = useMemo(() => ({
     all: reports.length,
@@ -175,8 +152,6 @@ export default function Dashboard() {
       if (kindFilter === "final" && r.report_kind !== "final") return false;
       if (kindFilter === "inspection" && r.report_kind === "final") return false;
       if (kindFilter === "linked" && r.report_type !== "linked") return false;
-      if (techFilter !== "all" && r.technician_id !== techFilter) return false;
-      if (monthFilter !== "all" && !r.created_at?.startsWith(monthFilter)) return false;
       if (!term) return true;
       return [r.mosques?.name, r.mosques?.supervisor_name, r.mosques?.city, r.mosques?.district, r.rq_number]
         .some((v) => (v || "").toString().toLowerCase().includes(term));
@@ -186,18 +161,9 @@ export default function Dashboard() {
       const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       return sortBy === "oldest" ? diff : -diff;
     });
-  }, [reports, searchTerm, statusFilter, kindFilter, techFilter, monthFilter, sortBy]);
+  }, [reports, searchTerm, statusFilter, kindFilter, sortBy]);
 
-  const hasActiveFilter =
-    statusFilter !== "all" || kindFilter !== "all" || techFilter !== "all" || monthFilter !== "all" || !!searchTerm;
-
-  const resetFilters = () => {
-    setStatusFilter("all");
-    setKindFilter("all");
-    setTechFilter("all");
-    setMonthFilter("all");
-    setSearchTerm("");
-  };
+  const hasActiveFilter = statusFilter !== "all" || kindFilter !== "all" || !!searchTerm;
 
   if (isLoading || !user) {
     return (
@@ -211,7 +177,21 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-yaamur-secondary via-white to-yaamur-secondary/50" dir="rtl">
+    <div className="relative min-h-screen bg-gradient-to-br from-yaamur-secondary via-white to-yaamur-secondary/50" dir="rtl">
+      {/* خلفية الصفحة: صور تتبدل ببطء */}
+      <div className="pointer-events-none fixed inset-0 -z-0 overflow-hidden">
+        {HERO_IMAGES.map((src, index) => (
+          <div
+            key={src}
+            className={`absolute inset-0 bg-cover bg-center transition-opacity duration-[2000ms] ${index === slide ? "opacity-[0.07] bg-drift" : "opacity-0"}`}
+            style={{ backgroundImage: `url('${src}')` }}
+          />
+        ))}
+        <style jsx>{`
+          .bg-drift { animation: bgDrift 12s ease-out both; }
+          @keyframes bgDrift { from { transform: scale(1.08); } to { transform: scale(1); } }
+        `}</style>
+      </div>
       <header className="bg-white/80 backdrop-blur-sm shadow-sm border-b border-yaamur-secondary-dark/30 sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16 md:h-20">
@@ -253,86 +233,77 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto p-4 md:p-8 space-y-6 md:space-y-8">
-        {/* الترحيب */}
-        {(() => {
-          const g = greetingFor(now || new Date());
-          const dayIndex = now ? Math.floor(now.getTime() / 86400000) % DAILY_LINES.length : 0;
-          const displayName = myName || (user.role === "admin" ? "مدير النظام" : "بطل الميدان");
-          const toneBg =
-            g.tone === "morning"
-              ? "from-amber-100 via-white to-emerald-50"
-              : g.tone === "afternoon"
-                ? "from-orange-100 via-white to-yaamur-secondary"
-                : "from-slate-800 via-emerald-900 to-slate-900";
-          const dark = g.tone === "night";
-          return (
-            <section
-              className={`relative overflow-hidden rounded-3xl shadow-xl bg-gradient-to-l ${toneBg} fade-in-up`}
-            >
-              {/* صورة الترحيب: حط صورة في public/dashboard/hero.jpg وتطلع تلقائياً */}
-              <div
-                className="absolute inset-0 bg-cover bg-center opacity-25"
-                style={{ backgroundImage: "url('/dashboard/hero.jpg')" }}
+      <main className="relative max-w-7xl mx-auto p-4 md:p-8 space-y-6 md:space-y-8">
+        {/* الترحيب: البانر وفوقه اسم الموظف */}
+        <section className="relative overflow-hidden rounded-3xl shadow-xl bg-[#0e5a3e] fade-in-up">
+          <div className="relative w-full aspect-[3/1]">
+            <Image src="/dashboard/banner.jpg" alt="" fill priority className="object-cover" sizes="(max-width: 1280px) 100vw, 1280px" />
+            {/* التحية فوق النص المطبوع في البانر (كمبيوتر) */}
+            <div className="absolute top-0 right-0 hidden md:block px-[3.5%] pt-[2.2%] text-white text-right">
+              <p className="text-xs lg:text-sm text-emerald-100/80">
+                {now
+                  ? now.toLocaleDateString("ar-SA", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Riyadh" })
+                  : ""}
+              </p>
+              <h2 className="text-xl lg:text-3xl font-bold">
+                {greetingFor(now || new Date())}
+                {myName ? `، ${myName}` : ""}
+              </h2>
+            </div>
+            <div className="absolute bottom-0 right-0 hidden md:flex items-center gap-4 px-[3.5%] pb-[2.4%] text-white">
+              <span className="rounded-full bg-white/15 backdrop-blur-sm px-4 py-1.5 text-sm">
+                {counts.draft > 0 ? `عندك ${counts.draft} تقرير جاري العمل` : "كل التقارير مكتملة"}
+              </span>
+              {!editingName && (
+                <button
+                  type="button"
+                  onClick={() => { setNameDraft(myName || ""); setEditingName(true); }}
+                  className="inline-flex items-center gap-1 text-xs text-emerald-100/80 hover:text-white"
+                >
+                  <Pencil className="w-3 h-3" /> {myName ? "تعديل الاسم" : "أضف اسمك"}
+                </button>
+              )}
+            </div>
+          </div>
+          {/* الجوال: التحية تحت البانر */}
+          <div className="md:hidden px-5 py-4 text-white">
+            <p className="text-xs text-emerald-100/80">
+              {now
+                ? now.toLocaleDateString("ar-SA", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Riyadh" })
+                : ""}
+            </p>
+            <h2 className="text-2xl font-bold">
+              {greetingFor(now || new Date())}
+              {myName ? `، ${myName}` : ""}
+            </h2>
+            <p className="mt-1 text-sm text-emerald-50/90">
+              {counts.draft > 0 ? `عندك ${counts.draft} تقرير جاري العمل` : "كل التقارير مكتملة"}
+            </p>
+            {!editingName && (
+              <button
+                type="button"
+                onClick={() => { setNameDraft(myName || ""); setEditingName(true); }}
+                className="mt-2 inline-flex items-center gap-1 text-xs text-emerald-100/80"
+              >
+                <Pencil className="w-3 h-3" /> {myName ? "تعديل الاسم" : "أضف اسمك"}
+              </button>
+            )}
+          </div>
+          {editingName && (
+            <div className="px-5 pb-4 md:absolute md:bottom-3 md:left-4 md:p-0 flex gap-2 max-w-sm">
+              <Input
+                autoFocus
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && saveMyName()}
+                placeholder="اسمك"
+                className="h-10 rounded-xl bg-white text-yaamur-text"
               />
-              <div className="relative p-6 md:p-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-                <div>
-                  <p className={`text-sm md:text-base font-medium ${dark ? "text-emerald-200" : "text-yaamur-primary"}`}>
-                    {now
-                      ? now.toLocaleDateString("ar-SA", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Riyadh" })
-                      : ""}
-                  </p>
-                  <h2 className={`mt-2 text-3xl md:text-5xl font-extrabold ${dark ? "text-white" : "text-yaamur-text"}`}>
-                    {g.text} يا {displayName} <span className="inline-block">{g.emoji}</span>
-                  </h2>
-                  <p className={`mt-3 text-base md:text-lg flex items-center gap-2 ${dark ? "text-emerald-100" : "text-yaamur-text-light"}`}>
-                    <Sparkles className="w-5 h-5 shrink-0" />
-                    {DAILY_LINES[dayIndex]}
-                  </p>
-                  {!myName && !editingName && (
-                    <button
-                      type="button"
-                      onClick={() => { setNameDraft(""); setEditingName(true); }}
-                      className={`mt-3 inline-flex items-center gap-1 text-sm underline ${dark ? "text-emerald-200" : "text-yaamur-primary"}`}
-                    >
-                      <Pencil className="w-4 h-4" /> اكتب اسمك عشان نرحب فيك باسمك
-                    </button>
-                  )}
-                  {myName && !editingName && (
-                    <button
-                      type="button"
-                      onClick={() => { setNameDraft(myName); setEditingName(true); }}
-                      className={`mt-3 inline-flex items-center gap-1 text-xs opacity-70 hover:opacity-100 ${dark ? "text-emerald-200" : "text-yaamur-text-light"}`}
-                    >
-                      <Pencil className="w-3 h-3" /> تعديل الاسم
-                    </button>
-                  )}
-                  {editingName && (
-                    <div className="mt-3 flex gap-2 max-w-sm">
-                      <Input
-                        autoFocus
-                        value={nameDraft}
-                        onChange={(e) => setNameDraft(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && saveMyName()}
-                        placeholder="مثال: محمد"
-                        className="h-10 rounded-xl bg-white"
-                      />
-                      <Button onClick={saveMyName} className="yaamur-button-primary h-10 rounded-xl">حفظ</Button>
-                      <Button variant="outline" onClick={() => setEditingName(false)} className="h-10 rounded-xl">إلغاء</Button>
-                    </div>
-                  )}
-                </div>
-                <div className={`rounded-2xl px-5 py-4 backdrop-blur-sm ${dark ? "bg-white/10 text-white" : "bg-white/70 text-yaamur-text"} shadow-sm min-w-[220px]`}>
-                  <p className="text-sm opacity-80">ملخصك</p>
-                  <p className="mt-1 text-lg font-bold">
-                    {counts.draft > 0 ? `${counts.draft} تقرير جاري العمل` : "ما عندك تقارير معلقة 👏"}
-                  </p>
-                  <p className="text-sm opacity-80">{counts.completed} مكتمل · {counts.final} ختامي</p>
-                </div>
-              </div>
-            </section>
-          );
-        })()}
+              <Button onClick={saveMyName} className="h-10 rounded-xl bg-white text-[#0e4d3b] hover:bg-emerald-50">حفظ</Button>
+              <Button variant="ghost" onClick={() => setEditingName(false)} className="h-10 rounded-xl text-white hover:bg-white/10">إلغاء</Button>
+            </div>
+          )}
+        </section>
 
         {user.role === "admin" && (
           <div className="flex flex-wrap gap-3">
@@ -409,64 +380,7 @@ export default function Dashboard() {
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                {([
-                  ["all", "الكل", counts.all],
-                  ["draft", "جاري العمل", counts.draft],
-                  ["completed", "مكتمل", counts.completed],
-                ] as [StatusFilter, string, number][]).map(([value, label, n]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setStatusFilter(value)}
-                    className={`px-4 h-9 rounded-full text-sm font-semibold border-2 transition-all ${statusFilter === value ? "bg-yaamur-primary text-white border-yaamur-primary" : "bg-white text-yaamur-text border-yaamur-secondary-dark hover:border-yaamur-primary"}`}
-                  >
-                    {label} <span className="opacity-70">({n})</span>
-                  </button>
-                ))}
-                <span className="w-px bg-yaamur-secondary-dark mx-1" />
-                {([
-                  ["all", "كل الأنواع", counts.all],
-                  ["inspection", "معاينة", counts.inspection],
-                  ["final", "ختامي", counts.final],
-                  ["linked", "مرتبط بطلب صيانة", counts.linked],
-                ] as [KindFilter, string, number][]).map(([value, label, n]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setKindFilter(value)}
-                    className={`px-4 h-9 rounded-full text-sm font-semibold border-2 transition-all ${kindFilter === value ? "bg-purple-700 text-white border-purple-700" : "bg-white text-yaamur-text border-yaamur-secondary-dark hover:border-purple-500"}`}
-                  >
-                    {label} <span className="opacity-70">({n})</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <select
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className="h-10 rounded-xl border-2 border-yaamur-secondary-dark bg-white px-3 text-sm"
-                >
-                  <option value="all">كل الشهور</option>
-                  {monthOptions.map((m) => (
-                    <option key={m} value={m}>{monthLabel(m)}</option>
-                  ))}
-                </select>
-                {user.role === "admin" ? (
-                  <select
-                    value={techFilter}
-                    onChange={(e) => setTechFilter(e.target.value)}
-                    className="h-10 rounded-xl border-2 border-yaamur-secondary-dark bg-white px-3 text-sm"
-                  >
-                    <option value="all">كل الفنيين</option>
-                    {techOptions.map((id) => (
-                      <option key={id} value={id}>{profiles[id] || "فني"}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <div />
-                )}
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "name")}
@@ -474,15 +388,18 @@ export default function Dashboard() {
                 >
                   <option value="newest">الأحدث أولاً</option>
                   <option value="oldest">الأقدم أولاً</option>
-                  <option value="name">اسم المسجد (أ-ي)</option>
+                  <option value="name">اسم المسجد</option>
                 </select>
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={() => { setStatusFilter("all"); setKindFilter("all"); setSearchTerm(""); }}
+                    className="text-sm text-red-600 hover:underline"
+                  >
+                    عرض الكل
+                  </button>
+                )}
               </div>
-
-              {hasActiveFilter && (
-                <button type="button" onClick={resetFilters} className="text-sm text-red-600 hover:underline">
-                  مسح الفلاتر
-                </button>
-              )}
             </div>
 
             {loading ? (

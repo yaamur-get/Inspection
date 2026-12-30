@@ -18,6 +18,8 @@ export type Report = Database["public"]["Tables"]["reports"]["Row"] & {
   source_report_id?: string | null;
   /** ختم/شعار اختياري يظهر في رأس صفحات التقرير */
   stamp_url?: string | null;
+  /** وقت آخر اكتمال (التعديلات بعده تنرسل للمدير) */
+  completed_at?: string | null;
   mosques: Mosque;
   report_issues: Issue[];
 };

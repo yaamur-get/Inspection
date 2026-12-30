@@ -9,7 +9,7 @@
  * مفتاح التحقق من الموقع. false = موقوف مؤقتاً (للتجربة من الجمعية).
  * رجّعه true بعد التجربة.
  */
-export const LOCATION_CHECK_ENABLED = false;
+export const LOCATION_CHECK_ENABLED = true;
 
 /** موقع مقر الجمعية (جمعية يعمر للعناية بالمساجد — الدمام) من رابط قوقل ماب الرسمي */
 export const HQ_LOCATION: { lat: number; lng: number } | null = { lat: 26.3960088, lng: 50.0775933 };

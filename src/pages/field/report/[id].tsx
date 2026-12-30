@@ -25,7 +25,6 @@ import {
   subItemCaption,
 } from "@/lib/reportTables";
 import { generatePdfFromHtml } from "@/lib/html2pdfGenerator";
-import { checkAtMosque, isFieldTechnician } from "@/lib/siteLocation";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -117,6 +116,8 @@ export default function EditReport() {
   const [finalReportId, setFinalReportId] = useState<string | null>(null);
   const [uploadingAfterKey, setUploadingAfterKey] = useState<string | null>(null);
   const [isUploadingStamp, setIsUploadingStamp] = useState(false);
+  const [savedStamps, setSavedStamps] = useState<Array<{ id: string; name: string; url: string }>>([]);
+  const [newStampName, setNewStampName] = useState("");
   const stampInputRef = useRef<HTMLInputElement>(null);
   const [includeTerms, setIncludeTerms] = useState(true);
   const [hideCostDetails, setHideCostDetails] = useState(false);
@@ -392,12 +393,34 @@ export default function EditReport() {
     });
   };
 
+  /** يسجّل التعديل، ولو التقرير مكتمل يرجعه «جاري العمل» لين يُعاد اكتماله */
+  const recordChange = async (description: string) => {
+    if (!report) return;
+    try {
+      const { reopened, completedAt } = await reportService.logChange(
+        report,
+        description,
+        user ? { id: user.id, label: user.fullName || user.email || "" } : null
+      );
+      if (reopened) {
+        setReport((prev) => (prev ? { ...prev, status: "draft", completed_at: completedAt } : prev));
+        toast({
+          title: "تم تسجيل التعديل",
+          description: "التقرير رجع «جاري العمل». اضغط «اعتماد التعديلات» عشان يوصل الإيميل بالتعديلات.",
+        });
+      }
+    } catch (error) {
+      console.error("Record change failed:", error);
+    }
+  };
+
   const handleSaveChanges = async () => {
     if (!report || isSaving) return;
     setIsSaving(true);
     try {
       await mosqueService.updateMosque(report.mosques.id, report.mosques);
       await reportService.updateReport(report.id, { status: report.status });
+      await recordChange("تعديل بيانات المسجد (الاسم/المشرف/الجوال/الحي/المدينة)");
 
       toast({
         title: "تم الحفظ بنجاح",
@@ -444,6 +467,7 @@ export default function EditReport() {
       setReport((prev) =>
         prev ? { ...prev, mosques: { ...prev.mosques, main_photo_url: photoUrl } } : prev
       );
+      await recordChange("تغيير صورة المسجد الرئيسية");
       toast({ title: "تم تحديث صورة المسجد بنجاح" });
     } catch (error) {
       console.error("Mosque photo upload error:", error);
@@ -474,6 +498,7 @@ export default function EditReport() {
       setReport((prev) =>
         prev ? { ...prev, map_photo_url: photoUrl } : prev
       );
+      await recordChange("تغيير صورة الموقع الجوية");
       toast({ title: "تم تحديث صورة الموقع الجوية بنجاح" });
     } catch (error) {
       console.error("Map photo upload error:", error);
@@ -522,12 +547,20 @@ export default function EditReport() {
   const handleMarkReportCompleted = async () => {
     if (!report || isMarkingReportCompleted || report.status === "completed") return;
 
-    const gmailTab = window.open("", "_blank");
+    // المدير يعتمد بدون إيميل (هو اللي يستقبل الإيميلات)
+    const sendEmail = user?.role !== "admin";
+    const gmailTab = sendEmail ? window.open("", "_blank") : null;
 
     setIsMarkingReportCompleted(true);
     try {
-      await reportService.updateReport(report.id, { status: "completed" });
-      setReport((prev) => (prev ? { ...prev, status: "completed" } : prev));
+      const previousCompletion = report.completed_at || null;
+      const changes = previousCompletion
+        ? await reportService.getChangesSince(report.id, previousCompletion)
+        : [];
+      const nowIso = new Date().toISOString();
+      await reportService.updateReport(report.id, { status: "completed", completed_at: nowIso });
+      setReport((prev) => (prev ? { ...prev, status: "completed", completed_at: nowIso } : prev));
+      const isUpdate = !!previousCompletion;
 
       const completionTime = new Date().toLocaleString("ar-SA", {
         timeZone: "Asia/Riyadh",
@@ -535,14 +568,23 @@ export default function EditReport() {
         timeStyle: "short",
       });
 
+      const kindLabel = report.report_kind === "final" ? "التقرير الختامي" : "تقرير المعاينة";
       const subject =
-        report.report_kind === "final"
-          ? `التقرير الختامي - ${report.mosques.name}`
-          : report.mosques.name;
+        (isUpdate ? "تعديل - " : "") +
+        (report.report_kind === "final" ? `التقرير الختامي - ${report.mosques.name}` : report.mosques.name);
+      const changeLines = changes.map((change) => {
+        const time = new Date(change.created_at).toLocaleString("ar-SA", {
+          timeZone: "Asia/Riyadh",
+          dateStyle: "short",
+          timeStyle: "short",
+        });
+        return `- ${change.description} (${change.user_label || "مستخدم"} — ${time})`;
+      });
       const bodyLines = [
-        report.report_kind === "final"
-          ? "تم الانتهاء من التقرير الختامي وهو جاهز."
-          : "تم الانتهاء من تقرير المعاينة وهو جاهز.",
+        isUpdate ? `تم تعديل ${kindLabel} بعد اعتماده، وهو جاهز.` : `تم الانتهاء من ${kindLabel} وهو جاهز.`,
+        ...(isUpdate
+          ? ["", "التعديلات:", ...(changeLines.length ? changeLines : ["- (تعديلات بدون تفاصيل مسجلة)"])]
+          : []),
         "",
         `اسم المسجد: ${report.mosques.name}`,
         `المدينة: ${report.mosques.city || "غير متوفر"}`,
@@ -562,8 +604,8 @@ export default function EditReport() {
       }
 
       toast({
-        title: "تم إنهاء التقرير",
-        description: "تم اعتماد التقرير وفتح Gmail لإرسال الإشعار.",
+        title: isUpdate ? "تم اعتماد التعديلات" : "تم إنهاء التقرير",
+        description: sendEmail ? "تم الاعتماد وفتح Gmail لإرسال الإشعار." : "تم الاعتماد.",
       });
     } catch (error) {
       gmailTab?.close();
@@ -618,14 +660,6 @@ export default function EditReport() {
     const listKey = phase === "after" ? "issue_after_photos" : "issue_during_photos";
     setUploadingAfterKey(key);
     try {
-      // الفني لازم يكون عند المسجد وهو يرفع صور التنفيذ
-      if (isFieldTechnician(user?.role) && report) {
-        const rejection = await checkAtMosque(report.mosques);
-        if (rejection) {
-          toast({ title: "تم الرفض", description: rejection, variant: "destructive" });
-          return;
-        }
-      }
       const url = await uploadPhoto(file);
       await reportService.setAfterPhoto(issueId, photoOrder, url, phase);
       setReport((prev) => {
@@ -654,6 +688,11 @@ export default function EditReport() {
           }),
         };
       });
+      const issueName =
+        report?.report_issues.find((issue) => issue.id === issueId)?.main_items?.name_ar || "ملاحظة";
+      await recordChange(
+        `رفع صورة ${phase === "after" ? "بعد" : "أثناء"} التنفيذ — ${issueName} (صورة ${photoOrder + 1})`
+      );
       toast({ title: phase === "after" ? "تم رفع صورة بعد التنفيذ" : "تم رفع صورة أثناء التنفيذ" });
     } catch (error) {
       console.error("After photo upload error:", error);
@@ -667,7 +706,24 @@ export default function EditReport() {
     }
   };
 
-  /** ختم/شعار اختياري (مثل إحسان) يظهر في رأس صفحات التقرير */
+  useEffect(() => {
+    reportService.listStamps().then(setSavedStamps).catch(() => undefined);
+  }, []);
+
+  /** يطبّق ختم محفوظ على التقرير */
+  const applyStamp = async (url: string | null, label: string) => {
+    if (!report) return;
+    try {
+      await reportService.updateReport(report.id, { stamp_url: url });
+      setReport((prev) => (prev ? { ...prev, stamp_url: url } : prev));
+      await recordChange(url ? `إضافة ختم: ${label}` : "إزالة الختم");
+    } catch (error) {
+      console.error("Apply stamp error:", error);
+      toast({ title: "تعذر تحديث الختم", variant: "destructive" });
+    }
+  };
+
+  /** ختم جديد: ينحفظ في المكتبة وينطبق على التقرير */
   const handleStampChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -679,9 +735,16 @@ export default function EditReport() {
     setIsUploadingStamp(true);
     try {
       const url = await uploadPhoto(file);
-      await reportService.updateReport(report.id, { stamp_url: url });
-      setReport((prev) => (prev ? { ...prev, stamp_url: url } : prev));
-      toast({ title: "تم إضافة الختم" });
+      const name = newStampName.trim() || "ختم";
+      try {
+        const saved = await reportService.addStamp(name, url, user?.id ?? null);
+        setSavedStamps((prev) => [...prev, saved]);
+      } catch (libError) {
+        console.error("Save stamp to library failed:", libError);
+      }
+      setNewStampName("");
+      await applyStamp(url, name);
+      toast({ title: "تم حفظ الختم وإضافته" });
     } catch (error) {
       console.error("Stamp upload error:", error);
       toast({ title: "تعذر رفع الختم", variant: "destructive" });
@@ -690,14 +753,15 @@ export default function EditReport() {
     }
   };
 
-  const handleRemoveStamp = async () => {
-    if (!report) return;
+  const handleRemoveStamp = () => applyStamp(null, "");
+
+  const handleDeleteSavedStamp = async (stampId: string) => {
     try {
-      await reportService.updateReport(report.id, { stamp_url: null });
-      setReport((prev) => (prev ? { ...prev, stamp_url: null } : prev));
+      await reportService.deleteStamp(stampId);
+      setSavedStamps((prev) => prev.filter((stamp) => stamp.id !== stampId));
     } catch (error) {
-      console.error("Stamp remove error:", error);
-      toast({ title: "تعذر إزالة الختم", variant: "destructive" });
+      console.error("Delete stamp error:", error);
+      toast({ title: "تعذر حذف الختم", variant: "destructive" });
     }
   };
 
@@ -1111,6 +1175,11 @@ const uploadPhoto = async (file: File): Promise<string> => {
         }
       }
 
+      {
+        const mainName =
+          mainItems.find((m) => m.id === currentIssue.main_item_id)?.name_ar || "ملاحظة";
+        await recordChange(editingIssueId ? `تعديل ملاحظة: ${mainName}` : `إضافة ملاحظة جديدة: ${mainName}`);
+      }
       // Toggle saving state off before heavy reload to avoid a stuck button if the refresh is slow
       setIsSavingIssue(false);
       await loadReport(id);
@@ -1161,6 +1230,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
     try {
       setArchivingItemId(item.id);
       await issueService.setItemArchived(item.id, !archived);
+      await recordChange(`${archived ? "إرجاع" : "أرشفة"} بند: ${itemName}`);
       await loadReport(id);
       toast({
         title: archived ? "تم إرجاع البند" : "تم أرشفة البند",
@@ -1202,6 +1272,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
     try {
       setArchivingIssueId(issue.id);
       await issueService.setIssueItemsArchived(issue.id, !archived);
+      await recordChange(`${archived ? "إرجاع" : "أرشفة"} ملاحظة كاملة: ${issueName}`);
       await loadReport(id);
       toast({
         title: archived ? "تم إرجاع المشكلة" : "تم أرشفة المشكلة",
@@ -1241,7 +1312,10 @@ const uploadPhoto = async (file: File): Promise<string> => {
       );
 
       // Deleting the parent issue cascades to items/photos in DB
+      const deletedName =
+        report?.report_issues.find((issue) => issue.id === issueId)?.main_items?.name_ar || "ملاحظة";
       await issueService.deleteIssue(issueId);
+      await recordChange(`حذف ملاحظة: ${deletedName}`);
       await loadReport(id);
       toast({
         title: "تم حذف المشكلة",
@@ -1542,7 +1616,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                       </div>
                     </div>
 
-                    {isTechnicianUser && (
+                    {(isTechnicianUser || user?.role === "admin") && (
                       <Button
                         type="button"
                         onClick={handleMarkReportCompleted}
@@ -1556,8 +1630,10 @@ const uploadPhoto = async (file: File): Promise<string> => {
                         {isMarkingReportCompleted
                           ? "جاري اعتماد التقرير..."
                           : isReportCompleted
-                            ? "تم الانتهاء من التقرير من قبل الفني"
-                            : isFinalReport
+                            ? "تم اعتماد التقرير ✓"
+                            : report.completed_at
+                              ? "اعتماد التعديلات وإرسالها"
+                              : isFinalReport
                               ? "تم الانتهاء من التقرير الختامي"
                               : "تم الانتهاء من تقرير المعاينة"}
                       </Button>
@@ -1588,23 +1664,59 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
                     <div className="rounded-xl border border-yaamur-secondary/70 bg-white/80 p-3 space-y-2">
                       <div className="text-sm text-yaamur-text">ختم / شعار في التقرير (اختياري)</div>
-                      {report.stamp_url ? (
+                      {savedStamps.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {savedStamps.map((stamp) => {
+                            const selected = report.stamp_url === stamp.url;
+                            return (
+                              <div key={stamp.id} className="relative">
+                                <button
+                                  type="button"
+                                  onClick={() => (selected ? handleRemoveStamp() : applyStamp(stamp.url, stamp.name))}
+                                  className={`flex flex-col items-center gap-1 rounded-lg border-2 bg-white p-1.5 w-20 ${selected ? "border-yaamur-primary" : "border-transparent hover:border-yaamur-secondary-dark"}`}
+                                  title={selected ? "إزالة من التقرير" : "إضافة للتقرير"}
+                                >
+                                  <div className="relative h-10 w-16">
+                                    <Image src={stamp.url} alt={stamp.name} fill className="object-contain" sizes="64px" />
+                                  </div>
+                                  <span className="text-[11px] truncate w-full text-center">{stamp.name}</span>
+                                </button>
+                                {user?.role === "admin" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteSavedStamp(stamp.id)}
+                                    className="absolute -top-1.5 -left-1.5 h-5 w-5 rounded-full bg-red-500 text-white text-xs leading-5"
+                                    title="حذف من المحفوظات"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {report.stamp_url && !savedStamps.some((stamp) => stamp.url === report.stamp_url) && (
                         <div className="flex items-center gap-3">
-                          <div className="relative h-14 w-24 rounded border bg-white">
-                            <Image src={report.stamp_url} alt="الختم" fill className="object-contain" sizes="96px" />
+                          <div className="relative h-12 w-20 rounded border bg-white">
+                            <Image src={report.stamp_url} alt="الختم" fill className="object-contain" sizes="80px" />
                           </div>
-                          <Button type="button" variant="outline" size="sm" onClick={() => stampInputRef.current?.click()} disabled={isUploadingStamp}>
-                            تغيير
-                          </Button>
                           <Button type="button" variant="outline" size="sm" className="text-red-600" onClick={handleRemoveStamp}>
                             إزالة
                           </Button>
                         </div>
-                      ) : (
-                        <Button type="button" variant="outline" className="w-full h-10 rounded-xl" onClick={() => stampInputRef.current?.click()} disabled={isUploadingStamp}>
-                          {isUploadingStamp ? "جاري رفع الختم..." : "إضافة ختم (مثل إحسان)"}
-                        </Button>
                       )}
+                      <div className="flex gap-2">
+                        <Input
+                          value={newStampName}
+                          onChange={(e) => setNewStampName(e.target.value)}
+                          placeholder="اسم الختم الجديد (مثل إحسان)"
+                          className="h-10 rounded-xl text-sm"
+                        />
+                        <Button type="button" variant="outline" className="h-10 rounded-xl shrink-0" onClick={() => stampInputRef.current?.click()} disabled={isUploadingStamp}>
+                          {isUploadingStamp ? "جاري الرفع..." : "رفع ختم"}
+                        </Button>
+                      </div>
                       <input ref={stampInputRef} type="file" accept={ACCEPTED_IMAGE_INPUT} className="hidden" onChange={handleStampChange} />
                     </div>
 
@@ -1902,7 +2014,6 @@ const uploadPhoto = async (file: File): Promise<string> => {
                                             id={inputId}
                                             type="file"
                                             accept={ACCEPTED_IMAGE_INPUT}
-                                            capture={isFieldTechnician(user?.role) ? "environment" : undefined}
                                             className="hidden"
                                             disabled={uploadingAfterKey !== null}
                                             onChange={(e) => handleAfterPhotoChange(e, issue.id, photo.photo_order, phase)}
