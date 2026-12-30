@@ -29,7 +29,14 @@ const greetingFor = (date: Date) => {
   return hour >= 4 && hour < 12 ? "صباح الخير" : "مساء الخير";
 };
 
-const HERO_IMAGES = ["/dashboard/hero-1.jpg", "/dashboard/hero-2.jpg"];
+/** صور الخلفية المتحركة (من صور الجمعية والموقع الرسمي) */
+const HERO_IMAGES = [
+  "/dashboard/hero-3.jpg",
+  "/dashboard/hero-1.jpg",
+  "/dashboard/hero-4.jpg",
+  "/dashboard/hero-2.jpg",
+  "/dashboard/hero-5.jpg",
+];
 
 
 interface DashboardStats {
@@ -183,13 +190,13 @@ export default function Dashboard() {
         {HERO_IMAGES.map((src, index) => (
           <div
             key={src}
-            className={`absolute inset-0 bg-cover bg-center transition-opacity duration-[2000ms] ${index === slide ? "opacity-[0.07] bg-drift" : "opacity-0"}`}
+            className={`absolute inset-0 bg-cover bg-center transition-opacity duration-[2000ms] ${index === slide ? "opacity-[0.12] bg-drift" : "opacity-0"}`}
             style={{ backgroundImage: `url('${src}')` }}
           />
         ))}
         <style jsx>{`
-          .bg-drift { animation: bgDrift 12s ease-out both; }
-          @keyframes bgDrift { from { transform: scale(1.08); } to { transform: scale(1); } }
+          .bg-drift { animation: bgDrift 7s ease-out both; }
+          @keyframes bgDrift { from { transform: scale(1.12) translateX(1.5%); } to { transform: scale(1) translateX(0); } }
         `}</style>
       </div>
       <header className="bg-white/80 backdrop-blur-sm shadow-sm border-b border-yaamur-secondary-dark/30 sticky top-0 z-50">
