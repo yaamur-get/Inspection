@@ -87,7 +87,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let lastStart = Infinity;
       for (const m of matches) {
         if (m.offset + m.length > lastStart) continue;
-        corrected = corrected.slice(0, m.offset) + m.replacements[0].value + corrected.slice(m.offset + m.length);
+        corrected = corrected.slice(0, m.offset) + m.replacements[0].value.replace(DIACRITICS, "") + corrected.slice(m.offset + m.length);
         lastStart = m.offset;
       }
     }
