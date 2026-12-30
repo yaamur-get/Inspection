@@ -10,7 +10,7 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"];
+const MODELS = ["gemini-4-hydrogen", "gemini-flash-latest", "gemini-2.5-flash"];
 
 const BASE = `أنت مساعد لفنيي صيانة المساجد في جمعية يعمر بالسعودية.
 الفني يكتب بند صيانة في تقرير معاينة رسمي. اكتب بالعربية الفصحى المختصرة المستخدمة في تقارير الصيانة
@@ -45,23 +45,35 @@ Deno.serve(async (req) => {
     if (!t) return json({ error: "اكتب نص أول" }, 400);
 
     let lastErr = "";
+    const call = (model: string, thinking: boolean) => {
+      const gc: Record<string, unknown> = { temperature: mode === "suggest" ? 0.8 : 0.3, maxOutputTokens: 2048 };
+      if (thinking) gc.thinkingConfig = model.startsWith("gemini-2") ? { thinkingBudget: 0 } : { thinkingLevel: "low" };
+      return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt(mode, t, String(field).slice(0, 100)) }] }],
+          generationConfig: gc,
+        }),
+      });
+    };
     for (const model of MODELS) {
-      const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt(mode, t, String(field).slice(0, 100)) }] }],
-            generationConfig: { temperature: mode === "suggest" ? 0.8 : 0.3, maxOutputTokens: 2048 },
-          }),
-        },
-      );
-      if (r.status === 404 || r.status === 400) { lastErr = `${model}:${r.status}`; continue; }
+      const t0 = Date.now();
+      let r: Response;
+      try {
+        r = await call(model, true);
+        if (r.status === 400) r = await call(model, false);
+      } catch (e) {
+        console.log("ai-write", model, "timeout/err", Date.now() - t0, String(e));
+        lastErr = `${model}:timeout`;
+        continue;
+      }
+      console.log("ai-write", model, r.status, Date.now() - t0);
       if (r.status === 429) return json({ error: "الذكاء مشغول، جرّب بعد دقيقة" }, 429);
-      if (!r.ok) { lastErr = `${model}:${r.status}`; continue; }
+      if (!r.ok) { lastErr = `${model}:${r.status}`; console.log((await r.text()).slice(0, 300)); continue; }
       const d = await r.json();
-      const out = (d?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("").trim();
+      const out = (d?.candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || "").join("").trim();
       if (!out) { lastErr = `${model}:empty`; continue; }
       const clean = (s: string) => s.replace(/[*#`"]/g, "").replace(/^\s*(\d+[.)-]|[-•])\s*/, "").replace(/[\u064B-\u0652]/g, "").trim();
       const results = mode === "suggest"
