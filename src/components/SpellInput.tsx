@@ -1,9 +1,9 @@
 /**
  * خانة كتابة حرة مع تصحيح إملائي مجاني:
  * - تصحيح لوحة المفاتيح (الآيفون/المتصفح) مفعّل.
- * - زر «✨ صحّح» يرسل النص لمصحح LanguageTool المجاني ويعرض التصحيح قبل اعتماده.
+ * - يشيك تلقائياً لما يطلع الفني من الخانة، أو بزر «✨ صحّح»، ويعرض التصحيح قبل اعتماده.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 
 interface Props {
@@ -17,10 +17,13 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
   const [checking, setChecking] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const lastChecked = useRef("");
 
-  const check = async () => {
+  const check = async (auto = false) => {
     const text = value.trim();
     if (!text) return;
+    if (auto && (text === lastChecked.current || text.length < 4)) return;
+    lastChecked.current = text;
     setChecking(true);
     setNote("");
     setSuggestion(null);
@@ -32,10 +35,10 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
       });
       const data = (await res.json()) as { corrected?: string; error?: string };
       if (!res.ok || !data.corrected) throw new Error(data.error || "تعذر التصحيح");
-      if (data.corrected === text) setNote("✓ ما فيه أخطاء واضحة");
+      if (data.corrected === text) setNote(auto ? "" : "✓ ما فيه أخطاء واضحة");
       else setSuggestion(data.corrected);
     } catch {
-      setNote("تعذر التصحيح الحين، جرّب بعد شوي");
+      if (!auto) setNote("تعذر التصحيح الحين، جرّب بعد شوي");
     } finally {
       setChecking(false);
     }
@@ -51,6 +54,7 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
             setSuggestion(null);
             setNote("");
           }}
+          onBlur={() => check(true)}
           placeholder={placeholder}
           className={className || "rounded-xl"}
           spellCheck
@@ -61,7 +65,7 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
         />
         <button
           type="button"
-          onClick={check}
+          onClick={() => check(false)}
           disabled={checking || !value.trim()}
           className="shrink-0 rounded-lg border px-3 text-sm disabled:opacity-40"
           title="تصحيح إملائي"
@@ -78,6 +82,7 @@ export function SpellInput({ value, onChange, placeholder, className }: Props) {
               type="button"
               onClick={() => {
                 onChange(suggestion);
+                lastChecked.current = suggestion;
                 setSuggestion(null);
                 setNote("✓ تم التصحيح");
               }}

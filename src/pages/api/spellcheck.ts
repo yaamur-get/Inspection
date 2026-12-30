@@ -14,16 +14,38 @@ const norm = (w: string) =>
   w.replace(DIACRITICS, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
 const PREFIXES = ["وال", "بال", "لل", "فال", "كال", "ال", "و", "ب", "ل", "ف"];
 
-let vocabCache: { at: number; map: Map<string, string> } | null = null;
+type Vocab = { map: Map<string, string>; freq: Map<string, number>; pairs: Map<string, number> };
+let vocabCache: (Vocab & { at: number }) | null = null;
 
-async function vocab(): Promise<Map<string, string>> {
-  if (vocabCache && Date.now() - vocabCache.at < 10 * 60 * 1000) return vocabCache.map;
+/** المسافة بين كلمتين (عدد الحروف المختلفة/الناقصة/الزايدة) */
+function distance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 1) return 9;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+
+async function vocab(): Promise<Vocab> {
+  if (vocabCache && Date.now() - vocabCache.at < 10 * 60 * 1000) return vocabCache;
   const map = new Map<string, string>();
-  const add = (text?: string | null) =>
+  const freq = new Map<string, number>();
+  const pairs = new Map<string, number>(); // كلمتين ورا بعض (للسياق)
+  const add = (text?: string | null) => {
+    let prev = "";
     (text || "").split(/[^\u0600-\u06FF]+/).forEach((w) => {
       const clean = w.replace(DIACRITICS, "");
-      if (clean.length >= 3 && !map.has(norm(clean))) map.set(norm(clean), clean);
+      if (clean.length < 2) return;
+      const k = norm(clean);
+      if (prev) pairs.set(prev + " " + k, (pairs.get(prev + " " + k) || 0) + 1);
+      prev = k;
+      if (clean.length < 3) return;
+      if (!map.has(k)) map.set(k, clean);
+      freq.set(k, (freq.get(k) || 0) + 1);
     });
+  };
   const tables: [string, string][] = [
     ["sub_items", "name_ar"],
     ["main_items", "name_ar"],
@@ -38,14 +60,32 @@ async function vocab(): Promise<Map<string, string>> {
   );
   // كلمات شائعة في تقارير الصيانة
   ["مصلى", "صيانة", "إنارة", "دورة", "دورات", "المياه", "تسريب", "تهالك", "استبدال", "توريد", "تركيب", "الرجال", "النساء", "سجاد", "فرش", "مكيفات", "دهان", "جدران", "أسقف", "عازل", "خزان", "سخان", "مضخة", "كهرباء", "تمديدات", "واجهة", "مئذنة", "منبر", "محراب", "ساحة", "خارجية", "داخلية", "ضعيفة", "تالفة", "مكسورة", "متهالكة", "قديمة", "جديدة"].forEach(
-    (w) => map.set(norm(w), w)
+    (w) => { map.set(norm(w), w); freq.set(norm(w), (freq.get(norm(w)) || 0) + 5); }
   );
-  vocabCache = { at: Date.now(), map };
-  return map;
+  vocabCache = { at: Date.now(), map, freq, pairs };
+  return vocabCache;
 }
 
-/** يصحح الكلمة من قاموس البرنامج (نفس الكلمة بفرق ة/ه أو ى/ي أو الهمزات) */
-function fixWord(word: string, map: Map<string, string>): string {
+/** أقرب كلمة في القاموس بفرق حرف واحد (مثل: توريب ← توريد).
+ *  لو فيه أكثر من احتمال: نختار اللي تجي عادة مع الكلمة اللي قبلها أو بعدها (مثل «تسريب المياه») */
+function nearest(word: string, v: Vocab, prev = "", next = ""): string | null {
+  const k = norm(word);
+  if (k.length < 4) return null;
+  let best: string | null = null, bestS = 0, ties = 0;
+  v.map.forEach((orig, key) => {
+    if (distance(k, key) !== 1) return;
+    const ctx = (prev ? v.pairs.get(prev + " " + key) || 0 : 0) + (next ? v.pairs.get(key + " " + next) || 0 : 0);
+    const score = ctx * 1000 + (v.freq.get(key) || 1);
+    if (score > bestS) { best = orig; bestS = score; ties = 0; } else if (score === bestS) ties++;
+  });
+  return ties === 0 ? best : null;
+}
+
+/** يصحح الكلمة من قاموس البرنامج:
+ *  1) نفس الكلمة بفرق ة/ه أو ى/ي أو الهمزات
+ *  2) لو الكلمة مو موجودة: أقرب كلمة بفرق حرف واحد (توريب ← توريد) */
+function fixWord(word: string, v: Vocab, prev = "", next = ""): string {
+  const map = v.map;
   if (!/[\u0600-\u06FF]/.test(word)) return word;
   const direct = map.get(norm(word));
   if (direct) return direct;
@@ -53,6 +93,14 @@ function fixWord(word: string, map: Map<string, string>): string {
     if (word.startsWith(p) && word.length - p.length >= 3) {
       const hit = map.get(norm(word.slice(p.length)));
       if (hit) return p + hit;
+    }
+  }
+  const near = nearest(word, v, prev, next);
+  if (near) return near;
+  for (const p of PREFIXES) {
+    if (word.startsWith(p) && word.length - p.length >= 4) {
+      const n2 = nearest(word.slice(p.length), v, prev, next);
+      if (n2) return p + n2;
     }
   }
   return word;
@@ -66,8 +114,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // 1) قاموس البرنامج
   let corrected = text;
   try {
-    const map = await vocab();
-    corrected = text.replace(/[\u0600-\u06FF]+/g, (w) => fixWord(w, map));
+    const v = await vocab();
+    // نصحح كلمة كلمة مع السياق (الكلمة قبلها وبعدها)
+    const parts = text.split(/([\u0600-\u06FF]+)/);
+    const words = parts.map((p, i) => (i % 2 === 1 ? p : null));
+    const normed = words.map((w) => (w ? norm(w.replace(DIACRITICS, "")) : ""));
+    const prevOf = (i: number) => { for (let j = i - 2; j >= 1; j -= 2) if (normed[j]) return normed[j]; return ""; };
+    const nextOf = (i: number) => { for (let j = i + 2; j < parts.length; j += 2) if (normed[j]) return normed[j]; return ""; };
+    corrected = parts.map((p, i) => (i % 2 === 1 ? fixWord(p, v, prevOf(i), nextOf(i)) : p)).join("");
   } catch (e) {
     console.error("vocab failed", e);
   }
