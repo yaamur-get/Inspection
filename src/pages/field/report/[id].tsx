@@ -25,6 +25,7 @@ import {
   subItemCaption,
 } from "@/lib/reportTables";
 import { generatePdfFromHtml } from "@/lib/html2pdfGenerator";
+import { MeasureButton } from "@/components/MeasureButton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -2283,6 +2284,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
           <div className="space-y-2">
             <Label className="text-base font-semibold">الكمية *</Label>
+            <div className="flex gap-2">
             <Input
               type="number"
               min="1"
@@ -2298,6 +2300,12 @@ const uploadPhoto = async (file: File): Promise<string> => {
               }
               className="h-12 text-base rounded-xl"
             />
+            <MeasureButton
+              onApply={(q) =>
+                setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, quantity: q } })
+              }
+            />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -2484,6 +2492,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
                   </SelectContent>
                 </Select>
 
+                <div className="flex gap-2">
                 <Input
                   type="number"
                   min="1"
@@ -2500,6 +2509,14 @@ const uploadPhoto = async (file: File): Promise<string> => {
                   }}
                   className="h-10 text-sm rounded-lg"
                 />
+                <MeasureButton
+                  onApply={(q) => {
+                    const newItems = [...currentIssue.case2Data.items];
+                    newItems[itemIndex] = { ...newItems[itemIndex], quantity: q };
+                    setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } });
+                  }}
+                />
+                </div>
 
                 <Input
                   type="number"

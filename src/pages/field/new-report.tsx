@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { MeasureButton } from "@/components/MeasureButton";
 import { isAtHeadquarters, isFieldTechnician, NOT_AT_MOSQUE_MESSAGE } from "@/lib/siteLocation";
 import { useRouter } from "next/router";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1281,6 +1282,7 @@ export default function NewReport() {
 
                   <div className="space-y-2">
                     <Label className="text-base font-semibold">الكمية *</Label>
+                    <div className="flex gap-2">
                     <Input 
                       type="number" 
                       min="1"
@@ -1291,6 +1293,10 @@ export default function NewReport() {
                       })}
                       className="h-12 text-base rounded-xl"
                     />
+                    <MeasureButton
+                      onApply={(q) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, quantity: q } })}
+                    />
+                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -1470,6 +1476,7 @@ export default function NewReport() {
                           </SelectContent>
                         </Select>
 
+                        <div className="flex gap-2">
                         <Input 
                           type="number" 
                           min="1"
@@ -1485,6 +1492,14 @@ export default function NewReport() {
                           }}
                           className="h-10 text-sm rounded-lg"
                         />
+                        <MeasureButton
+                          onApply={(q) => {
+                            const newItems = [...currentIssue.case2Data.items];
+                            newItems[itemIndex] = { ...newItems[itemIndex], quantity: q };
+                            setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} });
+                          }}
+                        />
+                        </div>
 
                         <Input
                           type="number"
