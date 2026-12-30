@@ -26,6 +26,7 @@ import {
 } from "@/lib/reportTables";
 import { generatePdfFromHtml } from "@/lib/html2pdfGenerator";
 import { MeasureButton } from "@/components/MeasureButton";
+import { SpellInput, CustomTextToggle } from "@/components/SpellInput";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -51,6 +52,9 @@ interface IssueFormData {
     inclusion_sub_item_ids: string[];
     /** صياغة الفني للبند في التقرير (اختيارية) */
     custom_label?: string;
+    custom_sub_name?: string;
+    custom_cause?: string;
+    custom_spec?: string;
   };
   case2Data: {
     items: {
@@ -62,6 +66,9 @@ interface IssueFormData {
       photo: string;
       inclusion_sub_item_ids: string[];
       custom_label?: string;
+      custom_sub_name?: string;
+      custom_cause?: string;
+      custom_spec?: string;
     }[];
   };
 }
@@ -925,12 +932,12 @@ const uploadPhoto = async (file: File): Promise<string> => {
         return false;
       }
       const case1Causes = getAvailableCauses(currentIssue.case1Data.sub_item_id);
-      if (case1Causes.length > 0 && !normalizeOptionalId(currentIssue.case1Data.cause_id)) {
+      if (case1Causes.length > 0 && !normalizeOptionalId(currentIssue.case1Data.cause_id) && !currentIssue.case1Data.custom_cause?.trim()) {
         alert("يرجى اختيار المسبب للمشكلة");
         return false;
       }
       const case1Specs = getAvailableSpecs(currentIssue.case1Data.sub_item_id);
-      if (case1Specs.length > 0 && !normalizeOptionalId(currentIssue.case1Data.spec_id)) {
+      if (case1Specs.length > 0 && !normalizeOptionalId(currentIssue.case1Data.spec_id) && !currentIssue.case1Data.custom_spec?.trim()) {
         alert("يرجى اختيار المواصفة للمشكلة");
         return false;
       }
@@ -956,11 +963,11 @@ const uploadPhoto = async (file: File): Promise<string> => {
           return false;
         }
         const itemCauses = getAvailableCauses(item.sub_item_id);
-        if (itemCauses.length > 0 && !normalizeOptionalId(item.cause_id)) {
+        if (itemCauses.length > 0 && !normalizeOptionalId(item.cause_id) && !item.custom_cause?.trim()) {
           return false;
         }
         const itemSpecs = getAvailableSpecs(item.sub_item_id);
-        if (itemSpecs.length > 0 && !normalizeOptionalId(item.spec_id)) {
+        if (itemSpecs.length > 0 && !normalizeOptionalId(item.spec_id) && !item.custom_spec?.trim()) {
           return false;
         }
         return true;
@@ -1042,6 +1049,9 @@ const uploadPhoto = async (file: File): Promise<string> => {
         photos: [...photos, "", "", ""].slice(0, Math.max(3, photos.length)),
         inclusion_sub_item_ids: getInclusionIds(item),
         custom_label: item?.custom_label || "",
+        custom_sub_name: item?.custom_sub_name || "",
+        custom_cause: item?.custom_cause || "",
+        custom_spec: item?.custom_spec || "",
       };
     } else {
       const items = orderedIssueItems(issue);
@@ -1056,6 +1066,9 @@ const uploadPhoto = async (file: File): Promise<string> => {
           photo: photos[idx]?.photo_url || "",
           inclusion_sub_item_ids: getInclusionIds(items[idx]),
           custom_label: items[idx]?.custom_label || "",
+          custom_sub_name: items[idx]?.custom_sub_name || "",
+          custom_cause: items[idx]?.custom_cause || "",
+          custom_spec: items[idx]?.custom_spec || "",
         })),
       };
     }
@@ -1074,6 +1087,9 @@ const uploadPhoto = async (file: File): Promise<string> => {
     unit_price: Number(currentIssue.case1Data.unit_price),
     inclusion_sub_item_ids: currentIssue.case1Data.inclusion_sub_item_ids,
     custom_label: currentIssue.case1Data.custom_label || null,
+    custom_sub_name: currentIssue.case1Data.custom_sub_name || null,
+    custom_cause: currentIssue.case1Data.custom_cause || null,
+    custom_spec: currentIssue.case1Data.custom_spec || null,
   });
 
   const buildCase2ItemInputs = (): IssueItemInput[] =>
@@ -1085,6 +1101,9 @@ const uploadPhoto = async (file: File): Promise<string> => {
       unit_price: Number(item.unit_price),
       inclusion_sub_item_ids: item.inclusion_sub_item_ids,
       custom_label: item.custom_label || null,
+      custom_sub_name: item.custom_sub_name || null,
+      custom_cause: item.custom_cause || null,
+      custom_spec: item.custom_spec || null,
     }));
 
   const handleSaveIssue = async () => {
@@ -1226,7 +1245,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
     }
 
     const archived = isItemArchived(item);
-    const itemName = item.sub_items?.name_ar || "البند";
+    const itemName = item.custom_sub_name || item.sub_items?.name_ar || "البند";
 
     try {
       setArchivingItemId(item.id);
@@ -2215,13 +2234,17 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
           <div className="space-y-1">
             <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
-            <Input
+            <SpellInput
               value={currentIssue.case1Data.custom_label || ""}
-              onChange={(e) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_label: e.target.value } })}
+              onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_label: v } })}
               placeholder={"مثال: توريد وتركيب فرش جديد لمصلى الرجال بسبب تهالك القديم"}
-              className="rounded-xl"
             />
             <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <CustomTextToggle label="اسم البند بطريقتك" value={currentIssue.case1Data.custom_sub_name || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_sub_name: v } })} placeholder="اختر أقرب بند فوق (للوحدة والسعر) واكتب اسمه هنا" />
+              <CustomTextToggle label="المسبب بطريقتك" value={currentIssue.case1Data.custom_cause || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_cause: v } })} placeholder="مثال: بسبب تسرب المياه من السقف" />
+              <CustomTextToggle label="المواصفة بطريقتك" value={currentIssue.case1Data.custom_spec || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_spec: v } })} placeholder="مثال: دهان جوتن مقاوم للرطوبة" />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -2415,13 +2438,17 @@ const uploadPhoto = async (file: File): Promise<string> => {
 
           <div className="space-y-1">
             <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
-            <Input
+            <SpellInput
               value={item.custom_label || ""}
-              onChange={(e) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_label: e.target.value }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }}
+              onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_label: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }}
               placeholder={"اكتب الصياغة اللي تبيها تطلع تحت الصورة"}
-              className="rounded-xl"
             />
             <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <CustomTextToggle label="اسم البند بطريقتك" value={item.custom_sub_name || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_sub_name: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="اختر أقرب بند فوق (للوحدة والسعر) واكتب اسمه هنا" />
+              <CustomTextToggle label="المسبب بطريقتك" value={item.custom_cause || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_cause: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="مثال: بسبب تسرب المياه من السقف" />
+              <CustomTextToggle label="المواصفة بطريقتك" value={item.custom_spec || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_spec: v }; setCurrentIssue({ ...currentIssue, case2Data: { items: newItems } }); }} placeholder="مثال: دهان جوتن مقاوم للرطوبة" />
+            </div>
           </div>
 
                 <Select

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { MeasureButton } from "@/components/MeasureButton";
+import { SpellInput, CustomTextToggle } from "@/components/SpellInput";
 import { isAtHeadquarters, isFieldTechnician, NOT_AT_MOSQUE_MESSAGE } from "@/lib/siteLocation";
 import { useRouter } from "next/router";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,6 +51,9 @@ interface IssueFormData {
     inclusion_sub_item_ids: string[];
     /** صياغة الفني للبند في التقرير (اختيارية) */
     custom_label?: string;
+    custom_sub_name?: string;
+    custom_cause?: string;
+    custom_spec?: string;
   };
 
   case2Data: {
@@ -62,6 +66,9 @@ interface IssueFormData {
       photo: string;
       inclusion_sub_item_ids: string[];
       custom_label?: string;
+      custom_sub_name?: string;
+      custom_cause?: string;
+      custom_spec?: string;
     }[];
   };
 }
@@ -563,12 +570,12 @@ export default function NewReport() {
         return false;
       }
       const case1Causes = getAvailableCauses(currentIssue.case1Data.sub_item_id);
-      if (case1Causes.length > 0 && !normalizeOptionalId(currentIssue.case1Data.cause_id)) {
+      if (case1Causes.length > 0 && !normalizeOptionalId(currentIssue.case1Data.cause_id) && !currentIssue.case1Data.custom_cause?.trim()) {
         alert("الرجاء اختيار المسبب");
         return false;
       }
       const case1Specs = getAvailableSpecs(currentIssue.case1Data.sub_item_id);
-      if (case1Specs.length > 0 && !normalizeOptionalId(currentIssue.case1Data.spec_id)) {
+      if (case1Specs.length > 0 && !normalizeOptionalId(currentIssue.case1Data.spec_id) && !currentIssue.case1Data.custom_spec?.trim()) {
         alert("الرجاء اختيار المواصفة");
         return false;
       }
@@ -590,11 +597,11 @@ export default function NewReport() {
           return false;
         }
         const itemCauses = getAvailableCauses(item.sub_item_id);
-        if (itemCauses.length > 0 && !normalizeOptionalId(item.cause_id)) {
+        if (itemCauses.length > 0 && !normalizeOptionalId(item.cause_id) && !item.custom_cause?.trim()) {
           return false;
         }
         const itemSpecs = getAvailableSpecs(item.sub_item_id);
-        if (itemSpecs.length > 0 && !normalizeOptionalId(item.spec_id)) {
+        if (itemSpecs.length > 0 && !normalizeOptionalId(item.spec_id) && !item.custom_spec?.trim()) {
           return false;
         }
         return true;
@@ -699,7 +706,10 @@ export default function NewReport() {
               quantity: issue.case1Data.quantity,
               unit_price: issue.case1Data.unit_price || getSubItemPrice(issue.case1Data.sub_item_id),
               inclusion_sub_item_ids: issue.case1Data.inclusion_sub_item_ids,
-              custom_label: issue.case1Data.custom_label || null
+              custom_label: issue.case1Data.custom_label || null,
+              custom_sub_name: issue.case1Data.custom_sub_name || null,
+              custom_cause: issue.case1Data.custom_cause || null,
+              custom_spec: issue.case1Data.custom_spec || null
             }]);
 
             await supabase.from("issue_photos").insert(
@@ -719,7 +729,10 @@ export default function NewReport() {
                 quantity: item.quantity,
                 unit_price: item.unit_price || getSubItemPrice(item.sub_item_id),
                 inclusion_sub_item_ids: item.inclusion_sub_item_ids,
-                custom_label: item.custom_label || null
+                custom_label: item.custom_label || null,
+                custom_sub_name: item.custom_sub_name || null,
+                custom_cause: item.custom_cause || null,
+                custom_spec: item.custom_spec || null
               }))
             );
 
@@ -1213,13 +1226,17 @@ export default function NewReport() {
 
           <div className="space-y-1">
             <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
-            <Input
+            <SpellInput
               value={currentIssue.case1Data.custom_label || ""}
-              onChange={(e) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_label: e.target.value } })}
+              onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_label: v } })}
               placeholder={"مثال: توريد وتركيب فرش جديد لمصلى الرجال بسبب تهالك القديم"}
-              className="rounded-xl"
             />
             <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <CustomTextToggle label="اسم البند بطريقتك" value={currentIssue.case1Data.custom_sub_name || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_sub_name: v } })} placeholder="اختر أقرب بند فوق (للوحدة والسعر) واكتب اسمه هنا" />
+              <CustomTextToggle label="المسبب بطريقتك" value={currentIssue.case1Data.custom_cause || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_cause: v } })} placeholder="مثال: بسبب تسرب المياه من السقف" />
+              <CustomTextToggle label="المواصفة بطريقتك" value={currentIssue.case1Data.custom_spec || ""} onChange={(v) => setCurrentIssue({ ...currentIssue, case1Data: { ...currentIssue.case1Data, custom_spec: v } })} placeholder="مثال: دهان جوتن مقاوم للرطوبة" />
+            </div>
           </div>
 
                   <div className="space-y-2">
@@ -1399,13 +1416,17 @@ export default function NewReport() {
 
           <div className="space-y-1">
             <Label className="text-sm font-semibold">صياغة الوصف في التقرير (اختياري)</Label>
-            <Input
+            <SpellInput
               value={item.custom_label || ""}
-              onChange={(e) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_label: e.target.value }; setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} }); }}
+              onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_label: v }; setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} }); }}
               placeholder={"اكتب الصياغة اللي تبيها تطلع تحت الصورة"}
-              className="rounded-xl"
             />
             <p className="text-xs text-yaamur-text-light">اتركه فاضي ويُكتب تلقائياً: اسم البند + المسبب</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <CustomTextToggle label="اسم البند بطريقتك" value={item.custom_sub_name || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_sub_name: v }; setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} }); }} placeholder="اختر أقرب بند فوق (للوحدة والسعر) واكتب اسمه هنا" />
+              <CustomTextToggle label="المسبب بطريقتك" value={item.custom_cause || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_cause: v }; setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} }); }} placeholder="مثال: بسبب تسرب المياه من السقف" />
+              <CustomTextToggle label="المواصفة بطريقتك" value={item.custom_spec || ""} onChange={(v) => { const newItems = [...currentIssue.case2Data.items]; newItems[itemIndex] = { ...newItems[itemIndex], custom_spec: v }; setCurrentIssue({ ...currentIssue, case2Data: {items: newItems} }); }} placeholder="مثال: دهان جوتن مقاوم للرطوبة" />
+            </div>
           </div>
 
                         <Select

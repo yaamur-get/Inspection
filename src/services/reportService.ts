@@ -278,6 +278,9 @@ export const reportService = {
               spec_id: item.spec_id ?? null,
               archived_at: item.archived_at ?? null,
               custom_label: item.custom_label ?? null,
+              custom_sub_name: item.custom_sub_name ?? null,
+              custom_cause: item.custom_cause ?? null,
+              custom_spec: item.custom_spec ?? null,
             } as never])
             .select("id")
             .single();

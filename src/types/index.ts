@@ -51,6 +51,10 @@ export type IssueItem = Database["public"]["Tables"]["issue_items"]["Row"] & {
   inclusions?: IssueItemInclusion[];
   /** صياغة يكتبها الفني تظهر في التقرير بدل «البند + المسبب» */
   custom_label?: string | null;
+  /** كتابة حرة بدل اختيار القائمة */
+  custom_sub_name?: string | null;
+  custom_cause?: string | null;
+  custom_spec?: string | null;
 };
 
 export interface User {

@@ -15,6 +15,9 @@ export type IssueItemInput = {
   inclusion_sub_item_ids: string[];
   /** صياغة الفني للبند في التقرير (اختيارية) */
   custom_label?: string | null;
+  custom_sub_name?: string | null;
+  custom_cause?: string | null;
+  custom_spec?: string | null;
   /** يُملأ داخلياً عند إعادة كتابة البنود حتى لا تُفقد الأرشفة عند التعديل */
   archived_at?: string | null;
 };
@@ -86,6 +89,9 @@ export const issueService = {
             unit_price: item.unit_price,
             archived_at: item.archived_at ?? null,
             custom_label: item.custom_label?.trim() || null,
+            custom_sub_name: item.custom_sub_name?.trim() || null,
+            custom_cause: item.custom_cause?.trim() || null,
+            custom_spec: item.custom_spec?.trim() || null,
           } as never,
         ])
         .select("id")

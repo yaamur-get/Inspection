@@ -57,7 +57,7 @@ export const subItemCaption = (
 ) =>
   item?.custom_label && item.custom_label.trim()
     ? item.custom_label.trim()
-    : [item?.sub_items?.name_ar || fallbackName, item?.causes?.name_ar || ""]
+    : [item?.custom_sub_name?.trim() || item?.sub_items?.name_ar || fallbackName, item?.custom_cause?.trim() || item?.causes?.name_ar || ""]
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
     .join(" ");
@@ -168,7 +168,7 @@ export const buildReportTableRows = (
       itemRows.push({
         no: itemNumber,
         item:
-          item.sub_items?.name_table ?? item.sub_items?.name_ar ?? "غير محدد",
+          item.custom_sub_name?.trim() || (item.sub_items?.name_table ?? item.sub_items?.name_ar ?? "غير محدد"),
         inclusions: inclusionNames(item, true),
         qty: quantity,
         unit: item.sub_items?.unit_ar || "غير محدد",
@@ -178,10 +178,10 @@ export const buildReportTableRows = (
 
       specRows.push({
         no: itemNumber,
-        sub_item: item.sub_items?.name_ar || "غير محدد",
+        sub_item: item.custom_sub_name?.trim() || item.sub_items?.name_ar || "غير محدد",
         inclusions: inclusionNames(item, false),
-        cause: item.causes?.name_ar || "",
-        spec: item.specs?.name || "",
+        cause: item.custom_cause?.trim() || item.causes?.name_ar || "",
+        spec: item.custom_spec?.trim() || item.specs?.name || "",
       });
 
       itemNumber++;
