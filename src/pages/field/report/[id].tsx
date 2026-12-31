@@ -127,6 +127,32 @@ export default function EditReport() {
   const activeTeam: Team = rawReport && rawReport.report_kind === "final"
     ? ((rawReport as { team?: string | null }).team === "madara" ? "madara" : "yaamur")
     : isAdminUser ? adminTeam : myTeam || "yaamur";
+  // ?team=madara يفتح تبويب مدارة مباشرة
+  useEffect(() => {
+    const q = router.query.team;
+    if (q === "madara" || q === "yaamur") setAdminTeam(q);
+  }, [router.query.team]);
+  /** تنقل المدير: فريق × (معاينة / ختامي) */
+  const switchView = async (team: Team, kind: "inspection" | "final") => {
+    if (!rawReport) return;
+    const inspectionId =
+      rawReport.report_kind === "final"
+        ? (rawReport as { source_report_id?: string | null }).source_report_id || null
+        : rawReport.id;
+    if (kind === "inspection") {
+      if (rawReport.report_kind !== "final") { setAdminTeam(team); return; }
+      if (inspectionId) router.push(`/field/report/${inspectionId}?team=${team}`);
+      return;
+    }
+    if (rawReport.report_kind === "final" && activeTeam === team) return;
+    const finalId = inspectionId ? await reportService.getFinalReportIdForSource(inspectionId, team).catch(() => null) : null;
+    if (finalId) router.push(`/field/report/${finalId}`);
+    else {
+      if (rawReport.report_kind !== "final") setAdminTeam(team);
+      else if (inspectionId) router.push(`/field/report/${inspectionId}?team=${team}`);
+      toast({ title: `${TEAM_LABEL[team]} ما سوّى تقرير ختامي لهذا المسجد للحين` });
+    }
+  };
   const teamRef = useRef<Team>(activeTeam);
   teamRef.current = activeTeam;
   const issueTeam = (issue: { team?: string | null }): Team => (issue.team === "madara" ? "madara" : "yaamur");
@@ -1819,34 +1845,51 @@ const uploadPhoto = async (file: File): Promise<string> => {
           {/* Issues List */}
                   {/* Issues List */}
           <div className="lg:col-span-2">
-            {isAdminUser && report.report_kind !== "final" && (
-              <div className="mb-3 flex gap-2 rounded-2xl bg-white p-1.5 shadow">
-                {TEAMS.map((t) => {
-                  const count = (rawReport?.report_issues || []).filter((i) => issueTeam(i as { team?: string | null }) === t).length;
-                  const st = t === "madara"
-                    ? (rawReport as { madara_status?: string | null } | null)?.madara_status || "draft"
-                    : rawReport?.status || "draft";
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setAdminTeam(t)}
-                      className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-                        activeTeam === t ? "bg-yaamur-primary text-white shadow" : "text-yaamur-text hover:bg-gray-50"
-                      }`}
-                    >
-                      تقرير {TEAM_LABEL[t]} ({count})
-                      <span className={`mr-2 rounded-full px-2 py-0.5 text-[11px] ${activeTeam === t ? "bg-white/20" : st === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-orange-50 text-orange-700"}`}>
-                        {st === "completed" ? "مكتمل" : "جاري العمل"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {report.report_kind === "final" && isAdminUser && (
-              <div className="mb-3 rounded-xl bg-violet-50 px-4 py-2 text-sm text-violet-800">
-                التقرير الختامي لـ <b>{TEAM_LABEL[activeTeam]}</b>
+            {isAdminUser && (
+              <div className="mb-3 space-y-2 rounded-2xl bg-white p-2 shadow">
+                {/* المستوى الأول: الفريق */}
+                <div className="flex gap-2">
+                  {TEAMS.map((t) => {
+                    const st = t === "madara"
+                      ? (rawReport as { madara_status?: string | null } | null)?.madara_status || "draft"
+                      : report.report_kind === "final" ? null : rawReport?.status || "draft";
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => switchView(t, report.report_kind === "final" ? "final" : "inspection")}
+                        className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                          activeTeam === t ? "bg-yaamur-primary text-white shadow" : "bg-gray-50 text-yaamur-text hover:bg-gray-100"
+                        }`}
+                      >
+                        {t === "madara" ? "🏢 مدارة" : "👷 الفني"}
+                        {report.report_kind !== "final" && st && (
+                          <span className={`mr-2 rounded-full px-2 py-0.5 text-[11px] font-semibold ${activeTeam === t ? "bg-white/20" : st === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-orange-50 text-orange-700"}`}>
+                            {st === "completed" ? "مكتمل" : "جاري العمل"}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {/* المستوى الثاني: نوع التقرير */}
+                <div className="flex gap-2">
+                  {(["inspection", "final"] as const).map((k) => {
+                    const on = (report.report_kind === "final" ? "final" : "inspection") === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => switchView(activeTeam, k)}
+                        className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                          on ? (k === "final" ? "bg-violet-700 text-white" : "bg-yaamur-primary/90 text-white") : "border border-gray-200 text-yaamur-text hover:bg-gray-50"
+                        }`}
+                      >
+                        {k === "final" ? "التقرير الختامي" : "تقرير المعاينة"} — {TEAM_LABEL[activeTeam]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
             <Card className="yaamur-card border-0 shadow-xl">
