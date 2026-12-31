@@ -11,18 +11,38 @@ export const TEAM_LABEL: Record<Team, string> = { yaamur: "الفني", madara: 
 export const TEAMS: Team[] = ["yaamur", "madara"];
 
 const cache = new Map<string, Team>();
+const seesAllCache = new Map<string, boolean>();
 
 export async function fetchMyTeam(userId: string): Promise<Team> {
   const hit = cache.get(userId);
   if (hit) return hit;
   try {
-    const { data } = await supabase.from("profiles").select("team" as never).eq("id", userId).single();
-    const t: Team = (data as { team?: string } | null)?.team === "madara" ? "madara" : "yaamur";
+    const { data } = await supabase.from("profiles").select("team, sees_all_teams" as never).eq("id", userId).single();
+    const row = data as { team?: string; sees_all_teams?: boolean } | null;
+    const t: Team = row?.team === "madara" ? "madara" : "yaamur";
     cache.set(userId, t);
+    seesAllCache.set(userId, !!row?.sees_all_teams);
     return t;
   } catch {
     return "yaamur";
   }
+}
+
+/** يشوف الفريقين؟ (المدير العام فقط) */
+export async function fetchSeesAll(userId: string): Promise<boolean> {
+  if (!seesAllCache.has(userId)) await fetchMyTeam(userId);
+  return seesAllCache.get(userId) || false;
+}
+
+export function useSeesAll(userId?: string | null): boolean {
+  const [v, setV] = useState<boolean>(userId ? seesAllCache.get(userId) || false : false);
+  useEffect(() => {
+    if (!userId) { setV(false); return; }
+    let alive = true;
+    fetchSeesAll(userId).then((x) => alive && setV(x));
+    return () => { alive = false; };
+  }, [userId]);
+  return v;
 }
 
 export function useMyTeam(userId?: string | null): Team | null {

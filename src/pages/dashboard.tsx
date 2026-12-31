@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchMyTeam, useMyTeam } from "@/lib/team";
+import { fetchMyTeam, fetchSeesAll, useMyTeam } from "@/lib/team";
 import { useRouter } from "next/router";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -80,8 +80,8 @@ export default function Dashboard() {
       ]);
 
       // كل فريق يشوف حالته وتقاريره الختامية بس؛ المدير يشوف الكل
-      const isAdminUser = user?.role === "admin";
       const team = user ? await fetchMyTeam(user.id) : "yaamur";
+      const isAdminUser = user?.role === "admin" && (user ? await fetchSeesAll(user.id) : false);
       const visible = isAdminUser
         ? reportsData
         : reportsData
@@ -467,7 +467,7 @@ export default function Dashboard() {
                         <div className="absolute top-2 right-2 flex gap-1.5">
                           {isFinal && (
                             <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-600 text-white shadow">
-                              ختامي{user?.role === "admin" && (report as { team?: string | null }).team === "madara" ? " · مدارة" : ""}
+                              ختامي{(report as { team?: string | null }).team === "madara" ? " · مدارة" : ""}
                             </span>
                           )}
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold shadow ${statusClass}`}>

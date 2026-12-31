@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useMyTeam, TEAM_LABEL, TEAMS, type Team } from "@/lib/team";
+import { useMyTeam, useSeesAll, TEAM_LABEL, TEAMS, type Team } from "@/lib/team";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -121,7 +121,8 @@ export default function EditReport() {
   // التقرير الكامل (كل الفرق) — الصفحة تشتغل على «عرض» فيه ملاحظات الفريق الحالي بس وحالته
   const [rawReport, setRawReport] = useState<Report | null>(null);
   const myTeam = useMyTeam(user?.id);
-  const isAdminUser = user?.role === "admin";
+  const seesAllTeams = useSeesAll(user?.id);
+  const isAdminUser = user?.role === "admin" && seesAllTeams; // يشوف الفريقين (أنت وأبو مجاهد)
   const [adminTeam, setAdminTeam] = useState<Team>("yaamur");
   const activeTeam: Team = rawReport && rawReport.report_kind === "final"
     ? ((rawReport as { team?: string | null }).team === "madara" ? "madara" : "yaamur")
