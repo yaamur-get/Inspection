@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { fetchMyTeam } from "@/lib/team";
 import { useRouter } from "next/router";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -71,12 +72,26 @@ export default function Dashboard() {
     try {
       setLoading(true);
       
-      const [reportsData, mosquesData] = await Promise.all([
+      // eslint-disable-next-line prefer-const
+      let [reportsData, mosquesData] = await Promise.all([
         reportService.getAllReports(),
         mosqueService.getAllMosques(),
       ]);
 
-      setReports(reportsData);
+      // كل فريق يشوف حالته وتقاريره الختامية بس؛ المدير يشوف الكل
+      const isAdminUser = user?.role === "admin";
+      const team = user ? await fetchMyTeam(user.id) : "yaamur";
+      const visible = isAdminUser
+        ? reportsData
+        : reportsData
+            .filter((r) => r.report_kind !== "final" || ((r as { team?: string | null }).team || "yaamur") === team)
+            .map((r) =>
+              team === "madara" && r.report_kind !== "final"
+                ? ({ ...r, status: (r as { madara_status?: string | null }).madara_status || "draft" } as Report)
+                : r
+            );
+      setReports(visible);
+      reportsData = visible;
 
       const pendingCount = reportsData.filter(r => r.status !== "completed").length;
 
@@ -91,7 +106,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, user]);
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -450,7 +465,9 @@ export default function Dashboard() {
                         )}
                         <div className="absolute top-2 right-2 flex gap-1.5">
                           {isFinal && (
-                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-600 text-white shadow">ختامي</span>
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-600 text-white shadow">
+                              ختامي{user?.role === "admin" && (report as { team?: string | null }).team === "madara" ? " · مدارة" : ""}
+                            </span>
                           )}
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold shadow ${statusClass}`}>
                             {report.status === "completed" ? "مكتمل" : "جاري العمل"}

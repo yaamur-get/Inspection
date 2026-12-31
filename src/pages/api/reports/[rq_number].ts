@@ -73,7 +73,8 @@ export default async function handler(
         main_items (*)
       `
       )
-      .eq("report_id", report.id);
+      .eq("report_id", report.id)
+      .eq("team" as never, "yaamur"); // ربط رقم الطلب = تقرير الفنيين فقط
 
     if (issuesError) {
       console.error("Error fetching issues:", issuesError);

@@ -194,12 +194,13 @@ export const reportService = {
   },
 
   /** التقرير الختامي المبني من تقرير معاينة (إن وُجد) */
-  async getFinalReportIdForSource(sourceReportId: string): Promise<string | null> {
+  async getFinalReportIdForSource(sourceReportId: string, team: "yaamur" | "madara" = "yaamur"): Promise<string | null> {
     const { data, error } = await supabase
       .from("reports")
       .select("id")
       .eq("source_report_id" as never, sourceReportId)
       .eq("report_kind" as never, "final")
+      .eq("team" as never, team)
       .order("created_at", { ascending: false })
       .limit(1);
 
@@ -215,8 +216,12 @@ export const reportService = {
    * والبنود والكميات والأسعار، وصور المعاينة تصير صور «قبل».
    * إذا كان له تقرير ختامي من قبل يرجّع نفسه بدل ما يكرر.
    */
-  async createFinalFromInspection(sourceReportId: string, technicianId: string): Promise<string> {
-    const existingId = await this.getFinalReportIdForSource(sourceReportId);
+  async createFinalFromInspection(
+    sourceReportId: string,
+    technicianId: string,
+    team: "yaamur" | "madara" = "yaamur"
+  ): Promise<string> {
+    const existingId = await this.getFinalReportIdForSource(sourceReportId, team);
     if (existingId) return existingId;
 
     const source = await this.getReportById(sourceReportId);
@@ -235,6 +240,7 @@ export const reportService = {
         report_kind: "final",
         source_report_id: source.id,
         stamp_url: source.stamp_url ?? null,
+        team,
       } as never])
       .select("id")
       .single();
@@ -247,7 +253,11 @@ export const reportService = {
     const finalId = (created as { id: string }).id;
 
     try {
-      for (const issue of source.report_issues || []) {
+      // ملاحظات نفس الفريق بس
+      const teamIssues = (source.report_issues || []).filter(
+        (issue) => ((issue as { team?: string | null }).team === "madara" ? "madara" : "yaamur") === team
+      );
+      for (const issue of teamIssues) {
         const { data: newIssue, error: issueError } = await supabase
           .from("report_issues")
           .insert([{
@@ -255,7 +265,8 @@ export const reportService = {
             main_item_id: issue.main_item_id,
             issue_type: issue.issue_type,
             notes: issue.notes ?? null,
-          }])
+            team,
+          } as never])
           .select("id")
           .single();
         if (issueError || !newIssue) throw issueError || new Error("تعذر نسخ الملاحظة");
@@ -383,7 +394,7 @@ export const reportService = {
    * لين يُعاد اكتماله، وقتها تنرسل التعديلات للمدير.
    */
   async logChange(
-    report: { id: string; status?: string | null; completed_at?: string | null },
+    report: { id: string; status?: string | null; completed_at?: string | null; statusFields?: "main" | "madara" },
     description: string,
     user: { id: string; label: string } | null
   ): Promise<{ reopened: boolean; completedAt: string | null }> {
@@ -394,7 +405,11 @@ export const reportService = {
       completedAt = completedAt || new Date(Date.now() - 1000).toISOString();
       const { error } = await supabase
         .from("reports")
-        .update({ status: "draft", completed_at: completedAt } as never)
+        .update(
+          (report.statusFields === "madara"
+            ? { madara_status: "draft", madara_completed_at: completedAt }
+            : { status: "draft", completed_at: completedAt }) as never
+        )
         .eq("id", report.id);
       if (error) throw error;
       reopened = true;

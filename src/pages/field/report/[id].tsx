@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useMyTeam, TEAM_LABEL, TEAMS, type Team } from "@/lib/team";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -117,7 +118,52 @@ export default function EditReport() {
   const mosquePhotoInputRef = useRef<HTMLInputElement>(null);
   const mapPhotoInputRef = useRef<HTMLInputElement>(null);
 
-  const [report, setReport] = useState<Report | null>(null);
+  // التقرير الكامل (كل الفرق) — الصفحة تشتغل على «عرض» فيه ملاحظات الفريق الحالي بس وحالته
+  const [rawReport, setRawReport] = useState<Report | null>(null);
+  const myTeam = useMyTeam(user?.id);
+  const isAdminUser = user?.role === "admin";
+  const [adminTeam, setAdminTeam] = useState<Team>("yaamur");
+  const activeTeam: Team = rawReport && rawReport.report_kind === "final"
+    ? ((rawReport as { team?: string | null }).team === "madara" ? "madara" : "yaamur")
+    : isAdminUser ? adminTeam : myTeam || "yaamur";
+  const teamRef = useRef<Team>(activeTeam);
+  teamRef.current = activeTeam;
+  const issueTeam = (issue: { team?: string | null }): Team => (issue.team === "madara" ? "madara" : "yaamur");
+  const usesMadaraFields = (r: Report | null, team: Team) => team === "madara" && !!r && r.report_kind !== "final";
+  const toView = (raw: Report | null, team: Team): Report | null => {
+    if (!raw) return raw;
+    const r = raw as Report & { madara_status?: string | null; madara_completed_at?: string | null };
+    return {
+      ...raw,
+      report_issues: (raw.report_issues || []).filter((issue) => issueTeam(issue as { team?: string | null }) === team),
+      ...(usesMadaraFields(raw, team)
+        ? { status: r.madara_status || "draft", completed_at: r.madara_completed_at ?? null }
+        : {}),
+    } as Report;
+  };
+  const report = useMemo(() => toView(rawReport, activeTeam), [rawReport, activeTeam]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setReport = useCallback((value: Report | null | ((prev: Report | null) => Report | null)) => {
+    setRawReport((raw) => {
+      const team = teamRef.current;
+      const view = toView(raw, team);
+      const next = typeof value === "function" ? value(view) : value;
+      if (!next || !raw) return next;
+      const others = (raw.report_issues || []).filter((issue) => issueTeam(issue as { team?: string | null }) !== team);
+      const merged = { ...next, report_issues: [...others, ...(next.report_issues || [])] } as Report & Record<string, unknown>;
+      if (usesMadaraFields(raw, team)) {
+        merged.madara_status = next.status;
+        merged.madara_completed_at = next.completed_at ?? null;
+        merged.status = raw.status;
+        merged.completed_at = raw.completed_at ?? null;
+      }
+      return merged as Report;
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** حقول الحالة في قاعدة البيانات حسب الفريق */
+  const statusPatch = (status: string, completedAt: string | null) =>
+    usesMadaraFields(rawReport, activeTeam)
+      ? ({ madara_status: status, madara_completed_at: completedAt } as never)
+      : ({ status, completed_at: completedAt } as never);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
@@ -296,7 +342,7 @@ export default function EditReport() {
     logTrace("page:loadReport:start", { reportId, userId: user?.id ?? null });
     try {
       const data = await reportService.getReportById(reportId);
-      setReport(data);
+      setRawReport(data);
       logTrace("page:loadReport:success", {
         reportLoaded: !!data,
         reportIssuesCount: data?.report_issues?.length ?? 0,
@@ -324,7 +370,7 @@ export default function EditReport() {
           : "لم نتمكن من العثور على التقرير المطلوب.",
         variant: "destructive",
       });
-      setReport(null);
+      setRawReport(null);
     } finally {
       setIsLoading(false);
     }
@@ -375,7 +421,7 @@ export default function EditReport() {
     if (!report || report.report_kind === "final" || report.status !== "completed") return;
     let cancelled = false;
     reportService
-      .getFinalReportIdForSource(report.id)
+      .getFinalReportIdForSource(report.id, activeTeam)
       .then((foundId) => {
         if (!cancelled) setFinalReportId(foundId);
       })
@@ -383,7 +429,7 @@ export default function EditReport() {
     return () => {
       cancelled = true;
     };
-  }, [report?.id, report?.status, report?.report_kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [report?.id, report?.status, report?.report_kind, activeTeam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (user) {
@@ -408,7 +454,7 @@ export default function EditReport() {
     if (!report) return;
     try {
       const { reopened, completedAt } = await reportService.logChange(
-        report,
+        { ...report, statusFields: usesMadaraFields(rawReport, activeTeam) ? "madara" : "main" },
         description,
         user ? { id: user.id, label: user.fullName || user.email || "" } : null
       );
@@ -429,7 +475,7 @@ export default function EditReport() {
     setIsSaving(true);
     try {
       await mosqueService.updateMosque(report.mosques.id, report.mosques);
-      await reportService.updateReport(report.id, { status: report.status });
+      await reportService.updateReport(report.id, {});
       await recordChange("تعديل بيانات المسجد (الاسم/المشرف/الجوال/الحي/المدينة)");
 
       toast({
@@ -568,7 +614,7 @@ export default function EditReport() {
         ? await reportService.getChangesSince(report.id, previousCompletion)
         : [];
       const nowIso = new Date().toISOString();
-      await reportService.updateReport(report.id, { status: "completed", completed_at: nowIso });
+      await reportService.updateReport(report.id, statusPatch("completed", nowIso));
       setReport((prev) => (prev ? { ...prev, status: "completed", completed_at: nowIso } : prev));
       const isUpdate = !!previousCompletion;
 
@@ -637,7 +683,7 @@ export default function EditReport() {
     if (!report || !user || isOpeningFinalReport) return;
     setIsOpeningFinalReport(true);
     try {
-      const id = await reportService.createFinalFromInspection(report.id, user.id);
+      const id = await reportService.createFinalFromInspection(report.id, user.id, activeTeam);
       setFinalReportId(id);
       router.push(`/field/report/${id}`);
     } catch (error) {
@@ -1129,6 +1175,7 @@ const uploadPhoto = async (file: File): Promise<string> => {
           main_item_id: currentIssue.main_item_id,
           notes: currentIssue.notes || "",
           issue_type: currentIssue.caseType === "case1" ? "single" : "multiple",
+          ...({ team: activeTeam } as object),
         };
 
         const savedIssue = await issueService.createIssue(issueData);
@@ -1771,6 +1818,36 @@ const uploadPhoto = async (file: File): Promise<string> => {
           {/* Issues List */}
                   {/* Issues List */}
           <div className="lg:col-span-2">
+            {isAdminUser && report.report_kind !== "final" && (
+              <div className="mb-3 flex gap-2 rounded-2xl bg-white p-1.5 shadow">
+                {TEAMS.map((t) => {
+                  const count = (rawReport?.report_issues || []).filter((i) => issueTeam(i as { team?: string | null }) === t).length;
+                  const st = t === "madara"
+                    ? (rawReport as { madara_status?: string | null } | null)?.madara_status || "draft"
+                    : rawReport?.status || "draft";
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setAdminTeam(t)}
+                      className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                        activeTeam === t ? "bg-yaamur-primary text-white shadow" : "text-yaamur-text hover:bg-gray-50"
+                      }`}
+                    >
+                      تقرير {TEAM_LABEL[t]} ({count})
+                      <span className={`mr-2 rounded-full px-2 py-0.5 text-[11px] ${activeTeam === t ? "bg-white/20" : st === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-orange-50 text-orange-700"}`}>
+                        {st === "completed" ? "مكتمل" : "جاري العمل"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {report.report_kind === "final" && isAdminUser && (
+              <div className="mb-3 rounded-xl bg-violet-50 px-4 py-2 text-sm text-violet-800">
+                التقرير الختامي لـ <b>{TEAM_LABEL[activeTeam]}</b>
+              </div>
+            )}
             <Card className="yaamur-card border-0 shadow-xl">
               <CardHeader className="flex items-center justify-between">
                 <CardTitle className="text-2xl">
