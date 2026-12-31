@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchMyTeam } from "@/lib/team";
+import { fetchMyTeam, useMyTeam } from "@/lib/team";
 import { useRouter } from "next/router";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,7 @@ interface DashboardStats {
 
 export default function Dashboard() {
   const { user, isLoading, logout } = useAuth();
+  const myTeam = useMyTeam(user?.id);
   const router = useRouter();
   const { toast } = useToast();
   const [, setStats] = useState<DashboardStats>({
@@ -238,7 +239,7 @@ export default function Dashboard() {
               <div className="text-right hidden md:block">
                 <p className="text-sm md:text-base font-semibold text-yaamur-text">{myName || user.fullName}</p>
                 <p className="text-xs md:text-sm text-yaamur-text-light">
-                  {user.role === "admin" ? "مدير النظام" : "فني ميداني"}
+                  {user.role === "admin" ? "مدير النظام" : myTeam === "madara" ? "مكتب هندسي" : "فني ميداني"}
                 </p>
               </div>
               <Button
